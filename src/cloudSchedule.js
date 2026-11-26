@@ -62,16 +62,24 @@ export async function readScheduleMembership() {
   return await result(supabase.rpc('is_schedule_member')) === true
 }
 
-export function writeSession(session, roomId, updating) {
+export function writeSession(session, roomId, { updating = false } = {}) {
   const fields = { ...sessionFields(session), room_id: roomId }
   const table = supabase.from('sessions')
-  return result(updating
-    ? table.update(fields).eq('id', session.id).select('id').single()
-    : table.insert(fields))
+  if (updating) return result(table.update(fields).eq('id', session.id).select('id').single())
+  return result(table.insert(fields))
+}
+
+export function writeSessionCopies(sessions, roomId) {
+  const rows = sessions.map(session => ({ ...sessionFields(session), room_id: roomId }))
+  return result(supabase.from('sessions').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }))
 }
 
 export function deleteSession(id) {
   return result(supabase.from('sessions').delete().eq('id', id).select('id').single())
+}
+
+export function deleteSessionsOnDate(date) {
+  return result(supabase.from('sessions').delete().eq('session_date', date))
 }
 
 export function deleteExamples() {

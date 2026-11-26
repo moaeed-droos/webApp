@@ -2,19 +2,22 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowUpRight, BookOpen, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
-  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, X,
+  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, Repeat2, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
 import quranStudyHero from './assets/quran-study-hero.jpg'
 import {
-  addDays, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
-  longDate, minutes, roomUrl, toClockTime, toStoredTime, weekLabel, weekStart,
+  addDays, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
+  longDate, minutes, roomUrl, sessionSeriesId, toClockTime, toStoredTime, weekLabel, weekStart,
 } from './calendar.js'
-import { changeRoom, createRoom, deleteExamples, deleteSession, writeSession } from './cloudSchedule.js'
+import {
+  changeRoom, createRoom, deleteExamples, deleteSession, deleteSessionsOnDate, writeSession, writeSessionCopies,
+} from './cloudSchedule.js'
 import RoomManager from './RoomManager.vue'
 import { useSchedule } from './useSchedule.js'
 
 const timeFields = [{ key: 'start', label: 'البدء' }, { key: 'end', label: 'الانتهاء' }]
 const viewerModals = ['details', 'sign-in']
+const repeatIntervals = [{ days: 1, label: 'اليوم التالي' }, { days: 7, label: 'الأسبوع التالي' }]
 const today = ref(new Date())
 const firstDay = ref(weekStart(today.value))
 const dateCalendar = ref('gregory')
@@ -35,6 +38,9 @@ const roomFilter = ref(null)
 const dialog = ref(null)
 const sessionTitle = ref(null)
 const selectedId = ref(null)
+const repeatWeekOffset = ref(7)
+const repeatSelection = ref([])
+const dayToDelete = ref(null)
 const draft = ref({})
 const formError = ref('')
 const email = ref('')
@@ -78,6 +84,25 @@ const agendaDays = computed(() => days.value.filter(day => day.entries.length))
 const calendarDays = computed(() => isNarrow.value ? days.value.filter(day => day.key === activeDate.value.key) : days.value)
 const selected = computed(() => sessions.value.find(session => session.id === selectedId.value))
 const selectedDate = computed(() => selected.value ? new Date(`${selected.value.date}T12:00:00`) : null)
+const repeatDatesUsed = computed(() => {
+  if (!selected.value) return new Set()
+  const series = sessionSeriesId(selected.value.id)
+  return new Set(sessions.value.filter(session => sessionSeriesId(session.id) === series).map(session => session.date))
+})
+const repeatOptions = computed(() => selected.value ? repeatIntervals.map(({ days, label }) =>
+  makeRepeatOption(addDays(selectedDate.value, days), label)) : [])
+const repeatWeekStart = computed(() => selectedDate.value ? addDays(weekStart(selectedDate.value), repeatWeekOffset.value) : null)
+const repeatWeekDays = computed(() => repeatWeekStart.value ? dayNames.map((name, index) =>
+  makeRepeatOption(addDays(repeatWeekStart.value, index), name)) : [])
+const availableRepeatDays = computed(() => repeatWeekDays.value.filter(day => !day.exists))
+const selectedCopies = computed(() => availableRepeatDays.value.filter(day => repeatSelection.value.includes(day.copy.date)).map(day => day.copy))
+const allRepeatDaysSelected = computed(() => availableRepeatDays.value.length > 0 && selectedCopies.value.length === availableRepeatDays.value.length)
+const daySessionCounts = computed(() => {
+  const counts = new Map()
+  for (const session of sessions.value) counts.set(session.date, (counts.get(session.date) ?? 0) + 1)
+  return counts
+})
+const deleteDayCount = computed(() => daySessionCounts.value.get(dayToDelete.value?.key) ?? 0)
 const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
   const count = weeklySessions.value.length
@@ -94,6 +119,8 @@ const modalTitle = computed(() => {
   if (modal.value === 'rooms') return 'إدارة الغرف'
   if (modal.value === 'import') return 'استيراد الجدول المحلي'
   if (modal.value === 'sign-in') return 'تسجيل الدخول'
+  if (modal.value === 'repeat') return 'تكرار الحلقة'
+  if (modal.value === 'delete-day') return 'حذف حلقات اليوم'
   return selected.value?.title
 })
 
@@ -101,7 +128,7 @@ watch(canEdit, allowed => {
   if (!allowed && modal.value && !viewerModals.includes(modal.value)) dialog.value?.close()
 })
 watch(selected, session => {
-  if (!session && modal.value === 'details') dialog.value?.close()
+  if (!session && ['details', 'repeat'].includes(modal.value)) dialog.value?.close()
 })
 watch(roomOptions, rooms => {
   if (roomFilter.value && !rooms.includes(roomFilter.value)) roomFilter.value = null
@@ -127,6 +154,10 @@ function goToToday() {
 async function openModal(kind) {
   if (!canEdit.value && !viewerModals.includes(kind)) return
   if (kind === 'sign-in') authError.value = ''
+  if (kind === 'repeat') {
+    repeatWeekOffset.value = 7
+    repeatSelection.value = []
+  }
   writeError.value = ''
   modal.value = kind
   await nextTick()
@@ -151,9 +182,14 @@ function openForm(session = null) {
   openModal('form')
 }
 
-function showDetails(session) {
+function openSessionModal(session, kind = 'details') {
   selectedId.value = session.id
-  openModal('details')
+  openModal(kind)
+}
+
+function openDeleteDay(day) {
+  dayToDelete.value = day
+  openModal('delete-day')
 }
 
 function closeModal() {
@@ -163,6 +199,11 @@ function closeModal() {
 function resetModal() {
   if (modal.value === 'sign-in') password.value = ''
   modal.value = null
+}
+
+function showSessionDate(date) {
+  firstDay.value = weekStart(new Date(`${date}T12:00:00`))
+  chosenDay.value = date
 }
 
 async function saveSession() {
@@ -186,13 +227,50 @@ async function saveSession() {
       state => ({ ...state, sessions: editing
         ? state.sessions.map(item => item.id === session.id ? session : item)
         : [...state.sessions, session] }),
-      state => writeSession(session, state.roomIds.get(session.room) ?? null, editing),
+      state => writeSession(session, state.roomIds.get(session.room) ?? null, { updating: editing }),
     )
     if (!saved) return
-    firstDay.value = weekStart(new Date(`${session.date}T12:00:00`))
-    chosenDay.value = session.date
+    showSessionDate(session.date)
     closeModal()
   }
+}
+
+function makeRepeatOption(date, label) {
+  const copy = copySessionToDate(selected.value, dateKey(date))
+  return { label, date, copy, exists: repeatDatesUsed.value.has(copy.date) }
+}
+
+function chooseRepeatWeek(offset) {
+  if (repeatWeekOffset.value === offset) return
+  repeatWeekOffset.value = offset
+  repeatSelection.value = []
+}
+
+function toggleAllRepeatDays() {
+  repeatSelection.value = allRepeatDaysSelected.value ? [] : availableRepeatDays.value.map(day => day.copy.date)
+}
+
+async function repeatSessions(requestedCopies) {
+  const copies = requestedCopies.filter(copy => roomUrl(copy.link) && !repeatDatesUsed.value.has(copy.date))
+  if (!copies.length) return
+
+  const saved = await applyChange(
+    state => ({ ...state, sessions: [...state.sessions, ...copies] }),
+    state => writeSessionCopies(copies, state.roomIds.get(copies[0].room) ?? null),
+  )
+  if (!saved) return
+  showSessionDate(copies[0].date)
+  closeModal()
+}
+
+async function removeDaySessions() {
+  if (!deleteDayCount.value) return
+  const date = dayToDelete.value.key
+  const saved = await applyChange(
+    state => ({ ...state, sessions: state.sessions.filter(session => session.date !== date) }),
+    () => deleteSessionsOnDate(date),
+  )
+  if (saved) closeModal()
 }
 
 async function removeSessions() {
@@ -347,6 +425,11 @@ function blockStyle(block) {
             <strong>{{ day.number }}</strong>
           </button>
         </div>
+        <div v-if="isNarrow && canEdit && daySessionCounts.get(activeDate.key)" class="day-actions">
+          <button type="button" class="button danger" :disabled="busy" :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
+            <Trash2 :size="15" /> حذف حلقات هذا اليوم
+          </button>
+        </div>
         <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
           <BookOpen :size="29" aria-hidden="true" />
           <p>{{ roomFilter === null ? 'لا توجد حلقات في هذا اليوم.' : 'لا توجد حلقات مطابقة في هذا اليوم.' }}</p>
@@ -361,9 +444,13 @@ function blockStyle(block) {
               <span class="day-name">{{ day.name }}</span>
               <span class="day-number">{{ day.number }}</span>
             </h3>
+            <button v-if="!isNarrow && canEdit && daySessionCounts.get(day.key)" type="button" class="day-delete"
+              :disabled="busy" :aria-label="`حذف حلقات ${day.label}`" title="حذف جميع حلقات هذا اليوم" @click="openDeleteDay(day)">
+              <Trash2 :size="15" />
+            </button>
             <div class="day-timeline">
               <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
-                <button type="button" class="session-card" :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`" @click="showDetails(block.session)">
+                <button type="button" class="session-card" :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`" @click="openSessionModal(block.session)">
                   <strong class="session-title">{{ block.session.title }}</strong>
                   <span v-if="block.height >= 37" class="card-row session-time">
                     <Clock3 :size="13" />
@@ -374,7 +461,10 @@ function blockStyle(block) {
                   <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row"><Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
                   <span v-else-if="block.height >= 83 && block.session.room" class="card-row"><DoorOpen :size="13" /><span>{{ block.session.room }}</span></span>
                 </button>
-                <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="15" /></a>
+                <div v-if="canEdit || roomUrl(block.session.link)" class="card-actions">
+                  <button v-if="canEdit" type="button" class="repeat-action" :aria-label="`تكرار ${block.session.title}`" title="تكرار الحلقة" @click="openSessionModal(block.session, 'repeat')"><Repeat2 :size="15" /></button>
+                  <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="15" /></a>
+                </div>
               </div>
             </div>
           </section>
@@ -388,9 +478,13 @@ function blockStyle(block) {
           <button v-if="canEdit" type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حلقة</button>
         </div>
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
-          <h3>{{ day.label }}</h3>
+          <div class="agenda-day-heading">
+            <h3>{{ day.label }}</h3>
+            <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
+              :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)"><Trash2 :size="15" /> حذف حلقات هذا اليوم</button>
+          </div>
           <div v-for="session in day.entries" :key="session.id" class="agenda-row" :class="{ 'needs-link': !roomUrl(session.link) }">
-            <button type="button" class="agenda-card" @click="showDetails(session)">
+            <button type="button" class="agenda-card" @click="openSessionModal(session)">
               <span class="agenda-time"><Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span></span>
               <strong>{{ session.title }}</strong>
               <span class="agenda-detail"><GraduationCap :size="17" /> {{ session.teacher }}</span>
@@ -398,7 +492,10 @@ function blockStyle(block) {
               <span v-if="!roomUrl(session.link)" class="agenda-detail"><Link2 :size="16" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
               <span v-else-if="session.room" class="agenda-detail"><DoorOpen :size="16" /> {{ session.room }}</span>
             </button>
-            <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="17" /></a>
+            <div v-if="canEdit || roomUrl(session.link)" class="agenda-actions">
+              <button v-if="canEdit" type="button" class="repeat-action" :aria-label="`تكرار ${session.title}`" title="تكرار الحلقة" @click="openSessionModal(session, 'repeat')"><Repeat2 :size="17" /></button>
+              <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="17" /></a>
+            </div>
           </div>
         </section>
       </div>
@@ -491,7 +588,63 @@ function blockStyle(block) {
         </dl>
         <div v-if="canEdit" class="dialog-actions">
           <button type="button" class="button primary" @click="openForm(selected)"><Pencil :size="16" /> تعديل</button>
+          <button type="button" class="button secondary" @click="openModal('repeat')"><Repeat2 :size="16" /> تكرار</button>
           <button type="button" class="button danger" @click="openModal('delete')"><Trash2 :size="16" /> حذف</button>
+        </div>
+      </template>
+
+      <template v-else-if="modal === 'repeat' && selected">
+        <p class="confirm-copy">{{ selected.title }}</p>
+        <template v-if="roomUrl(selected.link)">
+          <div class="repeat-options">
+            <button v-for="option in repeatOptions" :key="option.copy.id" type="button" class="button secondary"
+              :disabled="busy || !ready || option.exists" @click="repeatSessions([option.copy])">
+              <span>{{ option.label }}</span>
+              <time :datetime="option.copy.date">{{ longDate(option.date, dateCalendar) }}</time>
+              <span v-if="option.exists" class="date-secondary">مكرّرة بالفعل</span>
+            </button>
+          </div>
+          <section class="repeat-week" aria-labelledby="repeat-week-title">
+            <h3 id="repeat-week-title">اختيار أيام التكرار</h3>
+            <div class="repeat-week-controls">
+              <div class="view-switch" role="group" aria-label="أسبوع التكرار">
+                <button type="button" :aria-pressed="repeatWeekOffset === 0" :disabled="busy" @click="chooseRepeatWeek(0)">أسبوع الحلقة</button>
+                <button type="button" :aria-pressed="repeatWeekOffset === 7" :disabled="busy" @click="chooseRepeatWeek(7)">الأسبوع الذي يليه</button>
+              </div>
+              <button type="button" class="button secondary" :disabled="busy || !availableRepeatDays.length" @click="toggleAllRepeatDays">
+                {{ allRepeatDaysSelected ? 'إلغاء تحديد الكل' : 'تحديد كل الأيام' }}
+              </button>
+            </div>
+            <p class="date-secondary" aria-live="polite">{{ weekLabel(repeatWeekStart, addDays(repeatWeekStart, 6), dateCalendar) }}</p>
+            <div class="repeat-week-days" role="group" aria-label="أيام التكرار">
+              <label v-for="day in repeatWeekDays" :key="day.copy.date" class="repeat-week-day" :class="{ unavailable: day.exists }">
+                <span>{{ day.label }}</span>
+                <time :datetime="day.copy.date">{{ dayOfMonth(day.date, dateCalendar) }}</time>
+                <input v-model="repeatSelection" type="checkbox" :value="day.copy.date" :disabled="busy || day.exists"
+                  :aria-label="`${longDate(day.date, dateCalendar)}${day.exists ? '، الحلقة مجدولة' : ''}`" />
+              </label>
+            </div>
+            <button type="button" class="button primary" :disabled="busy || !ready || !selectedCopies.length" @click="repeatSessions(selectedCopies)">
+              <Repeat2 :size="16" /> تكرار في الأيام المحددة
+            </button>
+          </section>
+        </template>
+        <template v-else>
+          <p class="form-error">أضيفي رابط الغرفة قبل تكرار الحلقة.</p>
+          <div class="dialog-actions">
+            <button type="button" class="button secondary" @click="openForm(selected)"><Pencil :size="16" /> تعديل الحلقة</button>
+          </div>
+        </template>
+      </template>
+
+      <template v-else-if="modal === 'delete-day' && dayToDelete">
+        <p>حذف جميع الحلقات يوم <time :datetime="dayToDelete.key">{{ longDate(dayToDelete.date, dateCalendar) }}</time>؟</p>
+        <p class="date-secondary">إجمالي الحلقات في جميع الغرف ({{ deleteDayCount }})</p>
+        <div class="dialog-actions">
+          <button type="button" class="button danger" :disabled="busy || !ready || !deleteDayCount" @click="removeDaySessions">
+            <Trash2 :size="16" /> حذف جميع الحلقات
+          </button>
+          <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
         </div>
       </template>
 

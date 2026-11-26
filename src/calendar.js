@@ -30,6 +30,14 @@ export function dateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
+export function sessionSeriesId(id) {
+  return id.replace(/^repeat:\d{4}-\d{2}-\d{2}:/, '')
+}
+
+export function copySessionToDate(session, date) {
+  return { ...session, id: `repeat:${date}:${sessionSeriesId(session.id)}`, date, demo: false }
+}
+
 export function weekLabel(first, last, calendar = 'gregory') {
   const formatter = dateFormats[calendar].date
   return formatter.formatRange?.(first, last) ?? `${formatter.format(first)} – ${formatter.format(last)}`
