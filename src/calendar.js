@@ -1,0 +1,127 @@
+const locale = 'ar-EG-u-nu-latn'
+const monthFormat = new Intl.DateTimeFormat(locale, { month: 'long' })
+const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' })
+const longDateFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' })
+
+export const hourHeight = 52
+export const dayNames = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+export const exampleRoomUrl = 'https://example.com/'
+export const predefinedRooms = {
+  101: 'قاعة ١٠١',
+  103: 'قاعة ١٠٣',
+  201: 'قاعة ٢٠١',
+  202: 'قاعة ٢٠٢',
+}
+
+export function addDays(date, days) {
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
+export function weekStart(date) {
+  return addDays(date, -((date.getDay() + 1) % 7))
+}
+
+export function dateKey(date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+export function weekLabel(first, last) {
+  if (first.getFullYear() === last.getFullYear() && first.getMonth() === last.getMonth()) {
+    return `${first.getDate()}–${last.getDate()} ${monthFormat.format(last)} ${last.getFullYear()}`
+  }
+  if (first.getFullYear() === last.getFullYear()) {
+    return `${first.getDate()} ${monthFormat.format(first)} – ${dateFormat.format(last)}`
+  }
+  return `${dateFormat.format(first)} – ${dateFormat.format(last)}`
+}
+
+export function longDate(date) {
+  return longDateFormat.format(date)
+}
+
+function pad(number) {
+  return String(number).padStart(2, '0')
+}
+
+export function minutes(time) {
+  const [hours, mins] = time.split(':').map(Number)
+  return hours * 60 + mins
+}
+
+export function toClockTime(time) {
+  const [hour, minute] = time.split(':')
+  const hours = Number(hour)
+  return { hour: hours % 12 || 12, minute, period: hours < 12 ? 'am' : 'pm' }
+}
+
+export function toStoredTime({ hour, minute, period }) {
+  const hours = Number(hour) % 12 + (period === 'pm' ? 12 : 0)
+  return `${pad(hours)}:${pad(minute)}`
+}
+
+export function formatTime(time) {
+  const { hour, minute, period } = toClockTime(time)
+  return `${hour}:${minute} ${period === 'am' ? 'ص' : 'م'}`
+}
+
+export function roomUrl(value) {
+  if (!/^https?:\/\//i.test(value)) return ''
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+export function demoSessions(first) {
+  const examples = [
+    [0, '09:00', '11:00', 'اللغة العربية', 'أ. مريم أحمد', 'أ. سارة عادل', predefinedRooms[101]],
+    [0, '13:00', '15:00', 'اللغة الإنجليزية', 'أ. ندى سمير', 'أ. سارة عادل'],
+    [1, '10:00', '12:00', 'الرياضيات', 'أ. أحمد خالد', 'أ. هبة علي', predefinedRooms[202]],
+    [2, '08:30', '10:30', 'التجويد', 'أ. إيمان محمود', 'أ. رنا حسن'],
+    [3, '11:00', '13:00', 'العلوم', 'أ. سلمى إبراهيم', 'أ. هبة علي', predefinedRooms[103]],
+    [4, '09:30', '11:30', 'الدراسات الإسلامية', 'أ. فاطمة حسن', 'أ. رنا حسن', predefinedRooms[201]],
+    [4, '13:00', '15:00', 'المراجعة الأسبوعية', 'أ. مريم أحمد', 'أ. سارة عادل'],
+  ]
+
+  return examples.map(([day, start, end, title, teacher, coordinator, room = ''], index) => ({
+    id: `example-${index}`,
+    date: dateKey(addDays(first, day)),
+    title, start, end, teacher, coordinator, room, link: exampleRoomUrl,
+    demo: true,
+  }))
+}
+
+export function layoutDay(sessions, firstHour, timelineHeight) {
+  const blocks = sessions.map(session => {
+    const toY = time => (minutes(time) / 60 - firstHour) * hourHeight
+    const height = Math.max(25, toY(session.end) - toY(session.start))
+    const top = Math.min(toY(session.start), timelineHeight - height)
+    return { session, top, height, lane: 0, columns: 1 }
+  })
+
+  let group = []
+  let laneEnds = []
+  let groupEnd = 0
+
+  function finishGroup() {
+    for (const block of group) block.columns = laneEnds.length
+    group = []
+    laneEnds = []
+  }
+
+  for (const block of blocks) {
+    if (block.top >= groupEnd) finishGroup()
+    const available = laneEnds.findIndex(end => end <= block.top)
+    block.lane = available === -1 ? laneEnds.length : available
+    laneEnds[block.lane] = block.top + block.height
+    groupEnd = Math.max(...laneEnds)
+    group.push(block)
+  }
+  finishGroup()
+  return blocks
+}

@@ -1,0 +1,468 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  ArrowUpRight, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
+  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, X,
+} from 'lucide-vue-next'
+import {
+  addDays, dateKey, dayNames, formatTime, hourHeight, layoutDay,
+  longDate, minutes, roomUrl, toClockTime, toStoredTime, weekLabel, weekStart,
+} from './calendar.js'
+import { changeRoom, createRoom, deleteExamples, deleteSession, writeSession } from './cloudSchedule.js'
+import RoomManager from './RoomManager.vue'
+import { useSchedule } from './useSchedule.js'
+
+const timeFields = [{ key: 'start', label: 'البدء' }, { key: 'end', label: 'الانتهاء' }]
+const today = ref(new Date())
+const firstDay = ref(weekStart(today.value))
+const narrowScreen = window.matchMedia('(max-width: 900px)')
+const isNarrow = ref(narrowScreen.matches)
+const chosenView = ref(null)
+const view = computed(() => chosenView.value ?? (isNarrow.value ? 'list' : 'week'))
+const chosenDay = ref(null)
+const {
+  schedule, storageError, cloudConfigured, configurationError, user, authReady, authBusy, authError,
+  ready, busy, saving, loadError, writeError, canImport, signIn, signOut, refresh, applyChange, importLocal,
+} = useSchedule(firstDay.value)
+const sessions = computed(() => schedule.value.sessions)
+const roomOptions = computed(() => schedule.value.rooms)
+const assignedRooms = computed(() => new Set(sessions.value.map(session => session.room)))
+const roomFilter = ref(null)
+const dialog = ref(null)
+const sessionTitle = ref(null)
+const modal = ref(null)
+const selectedId = ref(null)
+const draft = ref({})
+const formError = ref('')
+const email = ref('')
+const password = ref('')
+
+const todayKey = computed(() => dateKey(today.value))
+const isCurrentWeek = computed(() => dateKey(firstDay.value) === dateKey(weekStart(today.value)))
+const dates = computed(() => dayNames.map((name, index) => {
+  const date = addDays(firstDay.value, index)
+  return { name, date, key: dateKey(date) }
+}))
+const activeDate = computed(() => dates.value.find(day => day.key === chosenDay.value)
+  ?? dates.value.find(day => day.key === todayKey.value)
+  ?? dates.value[0])
+const weeklySessions = computed(() => {
+  const keys = new Set(dates.value.map(day => day.key))
+  return sessions.value.filter(session => keys.has(session.date)
+    && (roomFilter.value === null || (session.room || '') === roomFilter.value))
+    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+})
+const firstHour = computed(() => weeklySessions.value.reduce(
+  (earliest, session) => Math.min(earliest, Math.floor(minutes(session.start) / 60)), 8,
+))
+const lastHour = computed(() => weeklySessions.value.reduce(
+  (latest, session) => Math.max(latest, Math.ceil(minutes(session.end) / 60)), 17,
+))
+const hours = computed(() => Array.from(
+  { length: lastHour.value - firstHour.value }, (_, index) => firstHour.value + index,
+))
+const timelineHeight = computed(() => hours.value.length * hourHeight)
+const days = computed(() => dates.value.map(day => {
+  const entries = weeklySessions.value.filter(session => session.date === day.key)
+  return { ...day, entries, blocks: layoutDay(entries, firstHour.value, timelineHeight.value) }
+}))
+const agendaDays = computed(() => days.value.filter(day => day.entries.length))
+const calendarDays = computed(() => isNarrow.value ? days.value.filter(day => day.key === activeDate.value.key) : days.value)
+const selected = computed(() => sessions.value.find(session => session.id === selectedId.value))
+const hasExamples = computed(() => sessions.value.some(session => session.demo))
+const summary = computed(() => {
+  const count = weeklySessions.value.length
+  const week = isCurrentWeek.value ? 'هذا الأسبوع' : 'في الأسبوع المحدد'
+  if (count === 0) return roomFilter.value === null ? `لا توجد حصص مجدولة ${week}` : `لا توجد حصص مطابقة ${week}`
+  if (count === 1) return `حصة واحدة مجدولة ${week}`
+  if (count === 2) return `حصتان مجدولتان ${week}`
+  return count <= 10 ? `${count} حصص مجدولة ${week}` : `${count} حصة مجدولة ${week}`
+})
+const modalTitle = computed(() => {
+  if (modal.value === 'form') return selectedId.value ? 'تعديل الحصة' : 'إضافة حصة'
+  if (modal.value === 'delete') return 'حذف الحصة'
+  if (modal.value === 'examples') return 'مسح الحصص التجريبية'
+  if (modal.value === 'rooms') return 'إدارة الغرف'
+  if (modal.value === 'import') return 'استيراد الجدول المحلي'
+  return selected.value?.title
+})
+
+watch([user, ready], ([account, available]) => {
+  if (!cloudConfigured || (account && available)) return
+  dialog.value?.close()
+  roomFilter.value = null
+})
+watch(roomOptions, rooms => {
+  if (roomFilter.value && !rooms.includes(roomFilter.value)) roomFilter.value = null
+})
+
+function updateScreen(event) {
+  isNarrow.value = event.matches
+}
+
+onMounted(() => narrowScreen.addEventListener('change', updateScreen))
+onUnmounted(() => narrowScreen.removeEventListener('change', updateScreen))
+
+async function logIn() {
+  if (await signIn(email.value.trim(), password.value)) password.value = ''
+}
+
+function goToToday() {
+  today.value = new Date()
+  firstDay.value = weekStart(today.value)
+  chosenDay.value = todayKey.value
+}
+
+async function openModal(kind) {
+  writeError.value = ''
+  modal.value = kind
+  await nextTick()
+  if (!dialog.value.open) dialog.value.showModal()
+  if (kind === 'form' && !isNarrow.value) sessionTitle.value?.focus()
+}
+
+function openForm(session = null) {
+  selectedId.value = session?.id ?? null
+  const defaultDate = isNarrow.value && view.value === 'week' ? activeDate.value.key : dateKey(isCurrentWeek.value ? today.value : firstDay.value)
+  draft.value = {
+    title: '', date: defaultDate,
+    teacher: '', coordinator: '', link: '',
+    ...session,
+    id: session?.id ?? globalThis.crypto?.randomUUID?.() ?? String(Date.now()),
+    room: session ? session.room || '' : roomFilter.value ?? '',
+    start: toClockTime(session?.start ?? '09:00'),
+    end: toClockTime(session?.end ?? '10:00'),
+  }
+  formError.value = ''
+  openModal('form')
+}
+
+function showDetails(session) {
+  selectedId.value = session.id
+  openModal('details')
+}
+
+function closeModal() {
+  if (!saving.value) dialog.value?.close()
+}
+
+async function saveSession() {
+  const entry = draft.value
+  const editing = selectedId.value !== null
+  const link = (entry.link || '').trim()
+  const session = {
+    id: entry.id,
+    date: entry.date, start: toStoredTime(entry.start), end: toStoredTime(entry.end),
+    title: entry.title.trim(), teacher: entry.teacher.trim(), coordinator: (entry.coordinator || '').trim(),
+    room: entry.room || '', link: roomUrl(link),
+  }
+
+  if (!session.title || !session.teacher) formError.value = 'أدخل اسم الحصة واسم المعلّم.'
+  else if (session.end <= session.start) formError.value = 'يجب أن يكون وقت الانتهاء بعد وقت البدء.'
+  else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختر غرفة من القائمة.'
+  else if (!link) formError.value = 'أدخل رابط الغرفة.'
+  else if (!session.link) formError.value = 'أدخل رابطًا صالحًا يبدأ بـ https:// أو http://.'
+  else {
+    const saved = await applyChange(
+      state => ({ ...state, sessions: editing
+        ? state.sessions.map(item => item.id === session.id ? session : item)
+        : [...state.sessions, session] }),
+      state => writeSession(session, state.roomIds.get(session.room) ?? null, editing),
+    )
+    if (!saved) return
+    firstDay.value = weekStart(new Date(`${session.date}T12:00:00`))
+    chosenDay.value = session.date
+    closeModal()
+  }
+}
+
+async function removeSessions() {
+  const examples = modal.value === 'examples'
+  const id = selectedId.value
+  const saved = await applyChange(
+    state => ({ ...state, sessions: state.sessions.filter(session => examples ? !session.demo : session.id !== id) }),
+    () => examples ? deleteExamples() : deleteSession(id),
+  )
+  if (saved) closeModal()
+}
+
+function addRoom(name) {
+  return applyChange(state => ({ ...state, rooms: [...state.rooms, name] }), () => createRoom(name))
+}
+
+async function replaceRoom(previousName, nextName = '') {
+  const followsRoom = roomFilter.value === previousName
+  const saved = await applyChange(
+    state => ({
+      rooms: nextName
+        ? state.rooms.map(room => room === previousName ? nextName : room)
+        : state.rooms.filter(room => room !== previousName),
+      sessions: state.sessions.map(session => session.room === previousName ? { ...session, room: nextName } : session),
+    }),
+    state => changeRoom(state.roomIds.get(previousName), nextName),
+  )
+  if (saved && followsRoom) roomFilter.value = nextName || null
+  return saved
+}
+
+async function confirmImport() {
+  if (await importLocal()) closeModal()
+}
+
+function blockStyle(block) {
+  return {
+    '--block-top': `${block.top + 2}px`,
+    '--block-height': `${block.height - 4}px`,
+    '--block-start': `${block.lane * 100 / block.columns}%`,
+    '--block-width': `${100 / block.columns}%`,
+  }
+}
+</script>
+
+<template>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark"><CalendarDays :size="24" :stroke-width="1.8" /></span>
+        <div class="brand-text">
+          <span class="brand-name">موعد</span>
+          <span class="brand-caption">منظّم الحصص</span>
+        </div>
+      </div>
+      <div class="header-date"><CalendarDays :size="17" /> <span>{{ longDate(today) }}</span></div>
+    </div>
+  </header>
+
+  <main v-if="cloudConfigured && !ready" class="workspace">
+    <section class="account-panel" aria-labelledby="account-title">
+      <h1 id="account-title">الجدول المشترك</h1>
+      <p v-if="configurationError" class="form-error" role="alert">أكمل إعداد عنوان المشروع والمفتاح القابل للنشر في Supabase.</p>
+      <p v-else-if="!authReady || (user && !loadError)" role="status">جارٍ تحميل الجدول…</p>
+      <form v-else-if="!user" class="account-form" @submit.prevent="logIn">
+        <label>البريد الإلكتروني<input v-model="email" type="email" dir="ltr" autocomplete="username" required /></label>
+        <label>كلمة المرور<input v-model="password" type="password" dir="ltr" autocomplete="current-password" required /></label>
+        <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
+        <button type="submit" class="button primary" :disabled="authBusy">{{ authBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول' }}</button>
+      </form>
+      <template v-else>
+        <p class="form-error" role="alert">{{ loadError }}</p>
+        <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
+        <div class="dialog-actions">
+          <button type="button" class="button primary" :disabled="busy" @click="refresh">إعادة المحاولة</button>
+          <button type="button" class="button secondary" :disabled="authBusy" @click="signOut">تسجيل الخروج</button>
+        </div>
+      </template>
+    </section>
+  </main>
+
+  <main v-else class="workspace">
+    <div class="page-heading">
+      <div>
+        <h1>الجدول الأسبوعي</h1>
+        <p aria-live="polite">{{ summary }}</p>
+      </div>
+      <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حصة</button>
+    </div>
+
+    <p v-if="storageError" class="storage-error" role="status">تعذّر حفظ التغييرات في هذا المتصفح.</p>
+    <div v-if="cloudConfigured" class="cloud-actions">
+      <span>الجدول المشترك</span>
+      <button type="button" class="button secondary" :disabled="busy" @click="refresh"><RefreshCw :size="15" /> تحديث</button>
+      <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
+      <button type="button" class="button secondary" :disabled="busy || authBusy" @click="signOut">تسجيل الخروج</button>
+    </div>
+    <p v-if="loadError || authError" class="storage-error" role="alert">{{ loadError || authError }}</p>
+
+    <section class="calendar-panel" aria-label="جدول الحصص">
+      <div class="toolbar">
+        <div class="toolbar-date">
+          <span class="toolbar-icon"><CalendarRange :size="21" :stroke-width="1.8" /></span>
+          <h2 aria-live="polite">{{ weekLabel(dates[0].date, dates[6].date) }}</h2>
+        </div>
+        <div class="toolbar-actions">
+          <div class="week-navigation" role="group" aria-label="التنقل بين الأسابيع">
+            <button type="button" class="icon-button" aria-label="الأسبوع السابق" title="الأسبوع السابق" @click="firstDay = addDays(firstDay, -7)"><ChevronRight :size="18" /></button>
+            <button type="button" class="today-button" @click="goToToday">اليوم</button>
+            <button type="button" class="icon-button" aria-label="الأسبوع التالي" title="الأسبوع التالي" @click="firstDay = addDays(firstDay, 7)"><ChevronLeft :size="18" /></button>
+          </div>
+          <div class="view-switch" role="group" aria-label="طريقة العرض">
+            <button type="button" :aria-pressed="view === 'week'" @click="chosenView = 'week'"><Columns3 :size="16" /> أسبوع</button>
+            <button type="button" :aria-pressed="view === 'list'" @click="chosenView = 'list'"><List :size="17" /> قائمة</button>
+          </div>
+          <div class="room-tools">
+            <span class="select-field room-filter">
+              <select v-model="roomFilter" aria-label="تصفية حسب الغرفة">
+                <option :value="null">كل الغرف</option>
+                <option v-for="room in roomOptions" :key="room" :value="room">{{ room }}</option>
+                <option value="">بدون غرفة</option>
+              </select>
+              <ChevronDown :size="16" aria-hidden="true" />
+            </span>
+            <button type="button" class="button secondary manage-rooms" @click="openModal('rooms')"><DoorOpen :size="16" /> إدارة الغرف</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="roomFilter !== null && !weeklySessions.length" class="empty-state">
+        <CalendarDays :size="29" />
+        <p>لا توجد حصص مطابقة في هذا الأسبوع.</p>
+        <button type="button" class="button secondary" @click="roomFilter = null">عرض كل الغرف</button>
+      </div>
+      <template v-else-if="view === 'week'">
+        <div v-if="isNarrow" class="day-picker" role="group" aria-label="أيام الأسبوع">
+          <button v-for="day in days" :key="day.key" type="button"
+            :class="{ 'has-sessions': day.entries.length }"
+            :aria-pressed="day.key === activeDate.key"
+            :aria-current="day.key === todayKey ? 'date' : undefined"
+            :aria-label="`${longDate(day.date)}${day.entries.length ? `، عدد الحصص ${day.entries.length}` : ''}`"
+            @click="chosenDay = day.key">
+            <span>{{ day.name }}</span>
+            <strong>{{ day.date.getDate() }}</strong>
+          </button>
+        </div>
+        <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
+          <CalendarDays :size="29" />
+          <p>{{ roomFilter === null ? 'لا توجد حصص في هذا اليوم.' : 'لا توجد حصص مطابقة في هذا اليوم.' }}</p>
+        </div>
+        <div v-else class="week-grid" :class="{ 'single-day': isNarrow }" :style="{ '--hour-height': `${hourHeight}px`, '--timeline-height': `${timelineHeight}px` }">
+          <div class="time-axis" aria-hidden="true">
+            <div class="axis-heading">الوقت</div>
+            <div v-for="hour in hours" :key="hour" class="axis-hour"><bdi dir="ltr">{{ formatTime(`${hour}:00`) }}</bdi></div>
+          </div>
+          <section v-for="day in calendarDays" :key="day.key" class="day-column" :class="{ 'is-today': day.key === todayKey, weekend: day.date.getDay() >= 5 }" :aria-label="longDate(day.date)">
+            <h3 class="day-heading" :aria-current="day.key === todayKey ? 'date' : undefined">
+              <span class="day-name">{{ day.name }}</span>
+              <span class="day-number">{{ day.date.getDate() }}</span>
+            </h3>
+            <div class="day-timeline">
+              <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
+                <button type="button" class="session-card" :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`" @click="showDetails(block.session)">
+                  <strong class="session-title">{{ block.session.title }}</strong>
+                  <span v-if="block.height >= 37" class="card-row session-time">
+                    <Clock3 :size="13" />
+                    <span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
+                  </span>
+                  <span v-if="block.height >= 52" class="card-row"><GraduationCap :size="14" /><span :title="`المعلّم: ${block.session.teacher}`">{{ block.session.teacher }}</span></span>
+                  <span v-if="block.height >= 100 && block.session.coordinator" class="card-row"><ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{ block.session.coordinator }}</span></span>
+                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row"><Link2 :size="13" /> رابط الغرفة مطلوب</span>
+                  <span v-else-if="block.height >= 83 && block.session.room" class="card-row"><DoorOpen :size="13" /><span>{{ block.session.room }}</span></span>
+                </button>
+                <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="15" /></a>
+              </div>
+            </div>
+          </section>
+        </div>
+      </template>
+
+      <div v-else class="agenda">
+        <div v-if="!agendaDays.length" class="empty-state">
+          <CalendarDays :size="29" />
+          <p>لا توجد حصص في هذا الأسبوع.</p>
+          <button type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حصة</button>
+        </div>
+        <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
+          <h3>{{ longDate(day.date) }}</h3>
+          <div v-for="session in day.entries" :key="session.id" class="agenda-row" :class="{ 'needs-link': !roomUrl(session.link) }">
+            <button type="button" class="agenda-card" @click="showDetails(session)">
+              <span class="agenda-time"><Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span></span>
+              <strong>{{ session.title }}</strong>
+              <span class="agenda-detail"><GraduationCap :size="17" /> {{ session.teacher }}</span>
+              <span v-if="session.coordinator" class="agenda-detail"><ShieldCheck :size="16" /> {{ session.coordinator }}</span>
+              <span v-if="!roomUrl(session.link)" class="agenda-detail"><Link2 :size="16" /> رابط الغرفة مطلوب</span>
+              <span v-else-if="session.room" class="agenda-detail"><DoorOpen :size="16" /> {{ session.room }}</span>
+            </button>
+            <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="17" /></a>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div v-if="hasExamples" class="calendar-footer">
+      <button type="button" class="examples-button" @click="openModal('examples')">مسح الحصص التجريبية</button>
+    </div>
+  </main>
+
+  <dialog ref="dialog" class="session-dialog" aria-labelledby="dialog-title" @click.self="closeModal" @cancel="saving && $event.preventDefault()" @close="modal = null">
+    <div v-if="modal" class="dialog-content">
+      <header class="dialog-header">
+        <h2 id="dialog-title">{{ modalTitle }}</h2>
+        <button type="button" class="icon-button" aria-label="إغلاق" :disabled="saving" @click="closeModal"><X :size="21" /></button>
+      </header>
+      <p v-if="writeError || (!ready && loadError)" class="storage-error form-error" role="alert">{{ writeError || loadError }}</p>
+
+      <form v-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">
+        <label class="full-field">اسم الحصة<input ref="sessionTitle" v-model="draft.title" required maxlength="100" placeholder="مثال: اللغة العربية" /></label>
+        <div class="full-field date-time-fields">
+          <label>التاريخ<input v-model="draft.date" type="date" required /></label>
+          <fieldset v-for="field in timeFields" :key="field.key" class="time-field">
+            <legend>وقت {{ field.label }}</legend>
+            <div class="clock-inputs" dir="ltr">
+              <input v-model="draft[field.key].hour" type="number" :aria-label="`ساعة ${field.label}`" min="1" max="12" required />
+              <span aria-hidden="true">:</span>
+              <input v-model="draft[field.key].minute" type="number" :aria-label="`دقائق ${field.label}`" min="0" max="59" required />
+              <select v-model="draft[field.key].period" :aria-label="`فترة ${field.label}`">
+                <option value="am">ص</option>
+                <option value="pm">م</option>
+              </select>
+            </div>
+          </fieldset>
+        </div>
+        <label>المعلّم<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّم" /></label>
+        <label>المشرفة<input v-model="draft.coordinator" maxlength="100" placeholder="اسم المشرفة (اختياري)" /></label>
+        <label class="full-field">الغرفة
+          <span class="select-field">
+            <select v-model="draft.room">
+              <option value="">بدون غرفة</option>
+              <option v-for="room in roomOptions" :key="room" :value="room">{{ room }}</option>
+            </select>
+            <ChevronDown :size="16" aria-hidden="true" />
+          </span>
+        </label>
+        <label class="full-field">رابط الغرفة<input v-model="draft.link" type="url" dir="ltr" placeholder="https://" required /></label>
+        <p v-if="formError" class="form-error full-field" role="alert">{{ formError }}</p>
+        <div class="dialog-actions full-field">
+          <button type="submit" class="button primary" :disabled="busy || !ready">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الحصة' }}</button>
+          <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
+        </div>
+      </form>
+
+      <RoomManager v-else-if="modal === 'rooms'" :rooms="roomOptions" :assigned-rooms="assignedRooms"
+        :busy="busy || !ready" :add-room="addRoom" :rename-room="replaceRoom" :delete-room="replaceRoom" />
+
+      <template v-else-if="modal === 'import'">
+        <p class="confirm-copy">استيراد الغرف والحصص المحفوظة في هذا المتصفح إلى الجدول المشترك؟</p>
+        <div class="dialog-actions">
+          <button type="button" class="button primary" :disabled="busy || !canImport" @click="confirmImport">استيراد</button>
+          <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
+        </div>
+      </template>
+
+      <template v-else-if="modal === 'details' && selected">
+        <dl class="session-details">
+          <div><dt><CalendarDays :size="17" /> التاريخ</dt><dd>{{ longDate(new Date(`${selected.date}T12:00:00`)) }}</dd></div>
+          <div><dt><Clock3 :size="17" /> الوقت</dt><dd><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(selected.end) }}</bdi></span></dd></div>
+          <div><dt><GraduationCap :size="18" /> المعلّم</dt><dd>{{ selected.teacher }}</dd></div>
+          <div v-if="selected.coordinator"><dt><ShieldCheck :size="17" /> المشرفة</dt><dd>{{ selected.coordinator }}</dd></div>
+          <div v-if="selected.room"><dt><DoorOpen :size="17" /> اسم الغرفة</dt><dd>{{ selected.room }}</dd></div>
+          <div>
+            <dt><Link2 :size="17" /> رابط الغرفة</dt>
+            <dd v-if="roomUrl(selected.link)"><a :href="roomUrl(selected.link)" target="_blank" rel="noopener noreferrer">فتح الرابط <ArrowUpRight :size="16" /></a></dd>
+            <dd v-else class="form-error">أضف الرابط من تعديل الحصة.</dd>
+          </div>
+        </dl>
+        <div class="dialog-actions">
+          <button type="button" class="button primary" @click="openForm(selected)"><Pencil :size="16" /> تعديل</button>
+          <button type="button" class="button danger" @click="openModal('delete')"><Trash2 :size="16" /> حذف</button>
+        </div>
+      </template>
+
+      <template v-else>
+        <p class="confirm-copy">{{ modal === 'examples' ? 'هل تريد مسح جميع الحصص التجريبية من الجدول؟' : `هل تريد حذف حصة «${selected?.title}» من الجدول؟` }}</p>
+        <div class="dialog-actions">
+          <button type="button" class="button primary" :disabled="busy || !ready" @click="removeSessions">{{ modal === 'examples' ? 'مسح الحصص التجريبية' : 'حذف الحصة' }}</button>
+          <button type="button" class="button secondary" :disabled="saving" @click="modal === 'examples' ? closeModal() : openModal('details')">إلغاء</button>
+        </div>
+      </template>
+    </div>
+  </dialog>
+</template>
