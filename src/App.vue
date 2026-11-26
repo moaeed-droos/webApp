@@ -1,9 +1,10 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  ArrowUpRight, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
-  DoorOpen, GraduationCap, Link2, List, MoonStar, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, X,
+  ArrowUpRight, BookOpen, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
+  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
+import quranStudyHero from './assets/quran-study-hero.jpg'
 import {
   addDays, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
   longDate, minutes, roomUrl, toClockTime, toStoredTime, weekLabel, weekStart,
@@ -20,8 +21,7 @@ const dateCalendar = ref('gregory')
 const alternateCalendar = computed(() => dateCalendar.value === hijriCalendar ? 'gregory' : hijriCalendar)
 const narrowScreen = window.matchMedia('(max-width: 900px)')
 const isNarrow = ref(narrowScreen.matches)
-const chosenView = ref(null)
-const view = computed(() => chosenView.value ?? (isNarrow.value ? 'list' : 'week'))
+const view = ref('week')
 const chosenDay = ref(null)
 const modal = ref(null)
 const {
@@ -82,15 +82,15 @@ const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
   const count = weeklySessions.value.length
   const week = isCurrentWeek.value ? 'هذا الأسبوع' : 'في الأسبوع المحدد'
-  if (count === 0) return roomFilter.value === null ? `لا توجد حصص مجدولة ${week}` : `لا توجد حصص مطابقة ${week}`
-  if (count === 1) return `حصة واحدة مجدولة ${week}`
-  if (count === 2) return `حصتان مجدولتان ${week}`
-  return count <= 10 ? `${count} حصص مجدولة ${week}` : `${count} حصة مجدولة ${week}`
+  if (count === 0) return roomFilter.value === null ? `لا توجد حلقات مجدولة ${week}` : `لا توجد حلقات مطابقة ${week}`
+  if (count === 1) return `حلقة واحدة مجدولة ${week}`
+  if (count === 2) return `حلقتان مجدولتان ${week}`
+  return count <= 10 ? `${count} حلقات مجدولة ${week}` : `${count} حلقة مجدولة ${week}`
 })
 const modalTitle = computed(() => {
-  if (modal.value === 'form') return selectedId.value ? 'تعديل الحصة' : 'إضافة حصة'
-  if (modal.value === 'delete') return 'حذف الحصة'
-  if (modal.value === 'examples') return 'مسح الحصص التجريبية'
+  if (modal.value === 'form') return selectedId.value ? 'تعديل الحلقة' : 'إضافة حلقة'
+  if (modal.value === 'delete') return 'حذف الحلقة'
+  if (modal.value === 'examples') return 'مسح الحلقات التجريبية'
   if (modal.value === 'rooms') return 'إدارة الغرف'
   if (modal.value === 'import') return 'استيراد الجدول المحلي'
   if (modal.value === 'sign-in') return 'تسجيل الدخول'
@@ -176,7 +176,7 @@ async function saveSession() {
     room: entry.room || '', link: roomUrl(link),
   }
 
-  if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحصة واسم المعلّمة.'
+  if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحلقة واسم المعلّمة.'
   else if (session.end <= session.start) formError.value = 'يجب أن يكون وقت الانتهاء بعد وقت البدء.'
   else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختاري غرفة من القائمة.'
   else if (!link) formError.value = 'أدخلي رابط الغرفة.'
@@ -242,10 +242,10 @@ function blockStyle(block) {
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
-        <span class="brand-mark"><MoonStar :size="25" :stroke-width="1.6" aria-hidden="true" /></span>
+        <span class="brand-mark"><BookOpen :size="24" :stroke-width="1.6" aria-hidden="true" /></span>
         <div class="brand-text">
           <span class="brand-name">موعد</span>
-          <span class="brand-caption">جدول الحصص</span>
+          <span class="brand-caption">للطالبات والمعلّمات</span>
         </div>
       </div>
       <div class="header-tools">
@@ -276,20 +276,23 @@ function blockStyle(block) {
 
   <main v-else class="workspace">
     <div class="page-heading">
-      <div>
-        <h1>الجدول الأسبوعي</h1>
-        <p aria-live="polite">{{ summary }}</p>
+      <div class="hero-art" aria-hidden="true">
+        <img :src="quranStudyHero" alt="" fetchpriority="high" />
       </div>
-      <div v-if="canEdit" class="heading-actions">
-        <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حصة</button>
-        <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
+      <div class="hero-copy">
+        <h1>جدول حلقات القرآن</h1>
+        <p aria-live="polite">{{ summary }}</p>
+        <div v-if="canEdit" class="heading-actions">
+          <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حلقة</button>
+          <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
+        </div>
       </div>
     </div>
 
     <p v-if="storageError" class="storage-error" role="status">تعذّر حفظ التغييرات في هذا المتصفح.</p>
     <p v-if="loadError || (user && authError)" class="storage-error" role="alert">{{ loadError || authError }}</p>
 
-    <section class="calendar-panel" aria-label="جدول الحصص">
+    <section class="calendar-panel" aria-label="جدول حلقات القرآن">
       <div class="toolbar">
         <div class="toolbar-date">
           <span class="toolbar-icon"><CalendarRange :size="21" :stroke-width="1.8" aria-hidden="true" /></span>
@@ -306,8 +309,8 @@ function blockStyle(block) {
             <button type="button" class="icon-button" aria-label="الأسبوع التالي" title="الأسبوع التالي" @click="firstDay = addDays(firstDay, 7)"><ChevronLeft :size="18" /></button>
           </div>
           <div class="view-switch" role="group" aria-label="طريقة العرض">
-            <button type="button" :aria-pressed="view === 'week'" @click="chosenView = 'week'"><Columns3 :size="16" /> أسبوع</button>
-            <button type="button" :aria-pressed="view === 'list'" @click="chosenView = 'list'"><List :size="17" /> قائمة</button>
+            <button type="button" :aria-pressed="view === 'week'" @click="view = 'week'"><Columns3 :size="16" /> أسبوع</button>
+            <button type="button" :aria-pressed="view === 'list'" @click="view = 'list'"><List :size="17" /> قائمة</button>
           </div>
           <div class="view-switch calendar-switch" role="group" aria-label="التقويم">
             <button type="button" :aria-pressed="dateCalendar === 'gregory'" @click="dateCalendar = 'gregory'">ميلادي</button>
@@ -328,8 +331,8 @@ function blockStyle(block) {
       </div>
 
       <div v-if="roomFilter !== null && !weeklySessions.length" class="empty-state">
-        <CalendarDays :size="29" />
-        <p>لا توجد حصص مطابقة في هذا الأسبوع.</p>
+        <BookOpen :size="29" aria-hidden="true" />
+        <p>لا توجد حلقات مطابقة في هذا الأسبوع.</p>
         <button type="button" class="button secondary" @click="roomFilter = null">عرض كل الغرف</button>
       </div>
       <template v-else-if="view === 'week'">
@@ -338,15 +341,15 @@ function blockStyle(block) {
             :class="{ 'has-sessions': day.entries.length }"
             :aria-pressed="day.key === activeDate.key"
             :aria-current="day.key === todayKey ? 'date' : undefined"
-            :aria-label="`${day.label}${day.entries.length ? `، عدد الحصص ${day.entries.length}` : ''}`"
+            :aria-label="`${day.label}${day.entries.length ? `، عدد الحلقات ${day.entries.length}` : ''}`"
             @click="chosenDay = day.key">
             <span>{{ day.name }}</span>
             <strong>{{ day.number }}</strong>
           </button>
         </div>
         <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
-          <CalendarDays :size="29" />
-          <p>{{ roomFilter === null ? 'لا توجد حصص في هذا اليوم.' : 'لا توجد حصص مطابقة في هذا اليوم.' }}</p>
+          <BookOpen :size="29" aria-hidden="true" />
+          <p>{{ roomFilter === null ? 'لا توجد حلقات في هذا اليوم.' : 'لا توجد حلقات مطابقة في هذا اليوم.' }}</p>
         </div>
         <div v-else class="week-grid" :class="{ 'single-day': isNarrow }" :style="{ '--hour-height': `${hourHeight}px`, '--timeline-height': `${timelineHeight}px` }">
           <div class="time-axis" aria-hidden="true">
@@ -380,9 +383,9 @@ function blockStyle(block) {
 
       <div v-else class="agenda">
         <div v-if="!agendaDays.length" class="empty-state">
-          <CalendarDays :size="29" />
-          <p>لا توجد حصص في هذا الأسبوع.</p>
-          <button v-if="canEdit" type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حصة</button>
+          <BookOpen :size="29" aria-hidden="true" />
+          <p>لا توجد حلقات في هذا الأسبوع.</p>
+          <button v-if="canEdit" type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حلقة</button>
         </div>
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
           <h3>{{ day.label }}</h3>
@@ -402,7 +405,7 @@ function blockStyle(block) {
     </section>
 
     <div v-if="canEdit && hasExamples" class="calendar-footer">
-      <button type="button" class="examples-button" @click="openModal('examples')">مسح الحصص التجريبية</button>
+      <button type="button" class="examples-button" @click="openModal('examples')">مسح الحلقات التجريبية</button>
     </div>
   </main>
 
@@ -422,7 +425,7 @@ function blockStyle(block) {
       </form>
 
       <form v-else-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">
-        <label class="full-field">اسم الحصة<input ref="sessionTitle" v-model="draft.title" required maxlength="100" placeholder="مثال: اللغة العربية" /></label>
+        <label class="full-field">اسم الحلقة<input ref="sessionTitle" v-model="draft.title" required maxlength="100" placeholder="مثال: مراجعة سورة الكهف" /></label>
         <div class="full-field date-time-fields">
           <label class="date-field">التاريخ الميلادي<input v-model="draft.date" type="date" required />
             <time v-if="draft.date && dateCalendar === hijriCalendar" class="date-secondary" :datetime="draft.date">{{ longDate(new Date(`${draft.date}T12:00:00`), hijriCalendar) }}</time>
@@ -454,7 +457,7 @@ function blockStyle(block) {
         <label class="full-field">رابط الغرفة<input v-model="draft.link" type="url" dir="ltr" placeholder="https://" required /></label>
         <p v-if="formError" class="form-error full-field" role="alert">{{ formError }}</p>
         <div class="dialog-actions full-field">
-          <button type="submit" class="button primary" :disabled="busy || !ready">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الحصة' }}</button>
+          <button type="submit" class="button primary" :disabled="busy || !ready">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الحلقة' }}</button>
           <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
         </div>
       </form>
@@ -463,7 +466,7 @@ function blockStyle(block) {
         :busy="busy || !ready" :add-room="addRoom" :rename-room="replaceRoom" :delete-room="replaceRoom" />
 
       <template v-else-if="modal === 'import'">
-        <p class="confirm-copy">استيراد الغرف والحصص المحفوظة في هذا المتصفح إلى الجدول المشترك؟</p>
+        <p class="confirm-copy">استيراد الغرف والحلقات المحفوظة في هذا المتصفح إلى الجدول المشترك؟</p>
         <div class="dialog-actions">
           <button type="button" class="button primary" :disabled="busy || !canImport" @click="confirmImport">استيراد</button>
           <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
@@ -483,7 +486,7 @@ function blockStyle(block) {
           <div>
             <dt><Link2 :size="17" /> رابط الغرفة</dt>
             <dd v-if="roomUrl(selected.link)"><a :href="roomUrl(selected.link)" target="_blank" rel="noopener noreferrer">فتح الرابط <ArrowUpRight :size="16" /></a></dd>
-            <dd v-else class="form-error">{{ canEdit ? 'أضف الرابط من تعديل الحصة.' : 'الرابط غير متاح.' }}</dd>
+            <dd v-else class="form-error">{{ canEdit ? 'أضيفي الرابط من تعديل الحلقة.' : 'الرابط غير متاح.' }}</dd>
           </div>
         </dl>
         <div v-if="canEdit" class="dialog-actions">
@@ -493,9 +496,9 @@ function blockStyle(block) {
       </template>
 
       <template v-else>
-        <p class="confirm-copy">{{ modal === 'examples' ? 'هل تريد مسح جميع الحصص التجريبية من الجدول؟' : `هل تريد حذف حصة «${selected?.title}» من الجدول؟` }}</p>
+        <p class="confirm-copy">{{ modal === 'examples' ? 'هل تريدين مسح جميع الحلقات التجريبية من الجدول؟' : `هل تريدين حذف حلقة «${selected?.title}» من الجدول؟` }}</p>
         <div class="dialog-actions">
-          <button type="button" class="button primary" :disabled="busy || !ready" @click="removeSessions">{{ modal === 'examples' ? 'مسح الحصص التجريبية' : 'حذف الحصة' }}</button>
+          <button type="button" class="button primary" :disabled="busy || !ready" @click="removeSessions">{{ modal === 'examples' ? 'مسح الحلقات التجريبية' : 'حذف الحلقة' }}</button>
           <button type="button" class="button secondary" :disabled="saving" @click="modal === 'examples' ? closeModal() : openModal('details')">إلغاء</button>
         </div>
       </template>

@@ -79,7 +79,7 @@ async function removeRoom(room) {
     <li v-for="room in rooms" :key="room">
       <div v-if="removingRoom === room" class="room-remove-confirm">
         <p>حذف غرفة «{{ room }}»؟</p>
-        <p v-if="assignedRooms.has(room)" class="room-remove-hint">ستظهر الحصص المرتبطة بها ضمن «بدون غرفة».</p>
+        <p v-if="assignedRooms.has(room)" class="room-remove-hint">ستظهر الحلقات المرتبطة بها ضمن «بدون غرفة».</p>
         <div class="room-actions">
           <button type="button" class="button danger" :disabled="busy" @click="removeRoom(room)">حذف الغرفة</button>
           <button type="button" class="button secondary" :disabled="busy" @click="removingRoom = null">إلغاء</button>
