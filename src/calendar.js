@@ -1,7 +1,10 @@
 const locale = 'ar-EG-u-nu-latn'
-const monthFormat = new Intl.DateTimeFormat(locale, { month: 'long' })
-const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' })
-const longDateFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' })
+export const hijriCalendar = 'islamic-umalqura'
+const dateFormats = Object.fromEntries(['gregory', hijriCalendar].map(calendar => [calendar, {
+  day: new Intl.DateTimeFormat(locale, { calendar, day: 'numeric' }),
+  date: new Intl.DateTimeFormat(locale, { calendar, day: 'numeric', month: 'long', year: 'numeric' }),
+  weekday: new Intl.DateTimeFormat(locale, { calendar, weekday: 'long', day: 'numeric', month: 'long' }),
+}]))
 
 export const hourHeight = 52
 export const dayNames = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
@@ -27,18 +30,17 @@ export function dateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-export function weekLabel(first, last) {
-  if (first.getFullYear() === last.getFullYear() && first.getMonth() === last.getMonth()) {
-    return `${first.getDate()}–${last.getDate()} ${monthFormat.format(last)} ${last.getFullYear()}`
-  }
-  if (first.getFullYear() === last.getFullYear()) {
-    return `${first.getDate()} ${monthFormat.format(first)} – ${dateFormat.format(last)}`
-  }
-  return `${dateFormat.format(first)} – ${dateFormat.format(last)}`
+export function weekLabel(first, last, calendar = 'gregory') {
+  const formatter = dateFormats[calendar].date
+  return formatter.formatRange?.(first, last) ?? `${formatter.format(first)} – ${formatter.format(last)}`
 }
 
-export function longDate(date) {
-  return longDateFormat.format(date)
+export function dayOfMonth(date, calendar = 'gregory') {
+  return dateFormats[calendar].day.format(date)
+}
+
+export function longDate(date, calendar = 'gregory') {
+  return dateFormats[calendar].weekday.format(date)
 }
 
 function pad(number) {
@@ -81,7 +83,7 @@ export function demoSessions(first) {
   const examples = [
     [0, '09:00', '11:00', 'اللغة العربية', 'أ. مريم أحمد', 'أ. سارة عادل', predefinedRooms[101]],
     [0, '13:00', '15:00', 'اللغة الإنجليزية', 'أ. ندى سمير', 'أ. سارة عادل'],
-    [1, '10:00', '12:00', 'الرياضيات', 'أ. أحمد خالد', 'أ. هبة علي', predefinedRooms[202]],
+    [1, '10:00', '12:00', 'الرياضيات', 'أ. أسماء خالد', 'أ. هبة علي', predefinedRooms[202]],
     [2, '08:30', '10:30', 'التجويد', 'أ. إيمان محمود', 'أ. رنا حسن'],
     [3, '11:00', '13:00', 'العلوم', 'أ. سلمى إبراهيم', 'أ. هبة علي', predefinedRooms[103]],
     [4, '09:30', '11:30', 'الدراسات الإسلامية', 'أ. فاطمة حسن', 'أ. رنا حسن', predefinedRooms[201]],

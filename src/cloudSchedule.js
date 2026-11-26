@@ -58,6 +58,10 @@ export async function readSchedule() {
   }
 }
 
+export async function readScheduleMembership() {
+  return await result(supabase.rpc('is_schedule_member')) === true
+}
+
 export function writeSession(session, roomId, updating) {
   const fields = { ...sessionFields(session), room_id: roomId }
   const table = supabase.from('sessions')

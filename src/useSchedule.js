@@ -1,9 +1,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { demoSessions, exampleRoomUrl, predefinedRooms, roomUrl } from './calendar.js'
-import { cloudConfigured, importSchedule, readSchedule, supabase } from './cloudSchedule.js'
+import { cloudConfigured, importSchedule, readSchedule, readScheduleMembership, supabase } from './cloudSchedule.js'
 
 const storageKey = 'mawed-schedule-v2'
 const emptySchedule = { rooms: [], sessions: [] }
+const refreshIntervalMs = 5 * 60 * 1000
 
 function readStored(key) {
   try {
@@ -25,7 +26,7 @@ function localSchedule() {
 }
 
 function loadMessage(error) {
-  if (error.code === '42501') return 'هذا الحساب لا يملك صلاحية الوصول إلى الجدول.'
+  if (error.code === '42501') return 'تعذّر فتح الجدول العام. تحقّق من صلاحيات القراءة في Supabase.'
   if (error.code === 'PGRST202') return 'أكمل إعداد قاعدة بيانات موعد في Supabase.'
   return 'تعذّر تحميل الجدول المشترك. حاول التحديث مرة أخرى.'
 }
@@ -38,7 +39,7 @@ function writeMessage(error) {
   return 'تعذّر حفظ التغييرات في الجدول المشترك. حاول مرة أخرى.'
 }
 
-export function useSchedule(firstDay) {
+export function useSchedule(firstDay, isEditing) {
   const local = localSchedule()
   const schedule = ref(cloudConfigured ? emptySchedule : local ?? {
     rooms: Object.values(predefinedRooms), sessions: demoSessions(firstDay),
@@ -47,6 +48,8 @@ export function useSchedule(firstDay) {
   const configurationError = cloudConfigured && !supabase
   const user = ref(null)
   const authReady = ref(false)
+  const isMember = ref(false)
+  const canEdit = computed(() => !cloudConfigured || Boolean(user.value && isMember.value))
   const authBusy = ref(false)
   const authError = ref('')
   const ready = ref(!cloudConfigured)
@@ -55,10 +58,11 @@ export function useSchedule(firstDay) {
   const busy = computed(() => refreshing.value || saving.value)
   const loadError = ref('')
   const writeError = ref('')
-  const canImport = computed(() => ready.value && Boolean(user.value && (local?.rooms.length || local?.sessions.length))
+  const canImport = computed(() => cloudConfigured && ready.value && canEdit.value && Boolean(local?.rooms.length || local?.sessions.length)
     && !schedule.value.rooms.length && !schedule.value.sessions.length)
   let subscription
   let loadTimer
+  let refreshTimer
   let accountVersion = 0
 
   if (!cloudConfigured) {
@@ -77,32 +81,36 @@ export function useSchedule(firstDay) {
     if (authReady.value && account?.id === user.value?.id) return
     authReady.value = true
     user.value = account
+    isMember.value = false
     accountVersion++
-    ready.value = false
     refreshing.value = false
-    schedule.value = emptySchedule
     loadError.value = ''
     writeError.value = ''
     clearTimeout(loadTimer)
-    if (account) loadTimer = window.setTimeout(refresh, 0)
+    loadTimer = window.setTimeout(refresh, 0)
   }
 
   async function refresh() {
-    if (!user.value || refreshing.value) return false
+    if (!supabase || !authReady.value || refreshing.value) return false
     const version = accountVersion
     refreshing.value = true
     loadError.value = ''
 
     try {
-      const updated = await readSchedule()
+      const [updated, membership] = await Promise.all([
+        readSchedule(),
+        user.value ? readScheduleMembership().catch(() => false) : false,
+      ])
       if (version !== accountVersion) return false
       schedule.value = updated
+      isMember.value = membership
       ready.value = true
       return true
     } catch (error) {
       if (version === accountVersion) {
         loadError.value = loadMessage(error)
         if (error.code === '42501') {
+          isMember.value = false
           schedule.value = emptySchedule
           ready.value = false
         }
@@ -113,21 +121,23 @@ export function useSchedule(firstDay) {
     }
   }
 
-  function refreshOnFocus() {
-    if (!busy.value) refresh()
+  function refreshWhenIdle() {
+    if (!busy.value && !authBusy.value && !isEditing()) refresh()
   }
 
   onMounted(() => {
     if (!supabase) return
     subscription = supabase.auth.onAuthStateChange(authChanged).data.subscription
-    window.addEventListener('focus', refreshOnFocus)
+    refreshTimer = window.setInterval(refreshWhenIdle, refreshIntervalMs)
+    window.addEventListener('focus', refreshWhenIdle)
   })
 
   onUnmounted(() => {
     accountVersion++
     subscription?.unsubscribe()
     clearTimeout(loadTimer)
-    window.removeEventListener('focus', refreshOnFocus)
+    window.clearInterval(refreshTimer)
+    window.removeEventListener('focus', refreshWhenIdle)
   })
 
   async function authenticate(request, message) {
@@ -159,7 +169,7 @@ export function useSchedule(firstDay) {
       schedule.value = updateLocal(schedule.value)
       return true
     }
-    if (!ready.value || busy.value || !user.value) return false
+    if (!ready.value || busy.value || !canEdit.value) return false
 
     const version = accountVersion
     saving.value = true
@@ -184,7 +194,7 @@ export function useSchedule(firstDay) {
   }
 
   return {
-    schedule, storageError, cloudConfigured, configurationError, user, authReady, authBusy, authError,
-    ready, busy, saving, loadError, writeError, canImport, signIn, signOut, refresh, applyChange, importLocal,
+    schedule, storageError, cloudConfigured, configurationError, user, authBusy, authError,
+    ready, canEdit, busy, saving, loadError, writeError, canImport, signIn, signOut, refresh, applyChange, importLocal,
   }
 }

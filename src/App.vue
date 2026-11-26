@@ -2,10 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowUpRight, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
-  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, X,
+  DoorOpen, GraduationCap, Link2, List, MoonStar, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
 import {
-  addDays, dateKey, dayNames, formatTime, hourHeight, layoutDay,
+  addDays, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
   longDate, minutes, roomUrl, toClockTime, toStoredTime, weekLabel, weekStart,
 } from './calendar.js'
 import { changeRoom, createRoom, deleteExamples, deleteSession, writeSession } from './cloudSchedule.js'
@@ -13,24 +13,27 @@ import RoomManager from './RoomManager.vue'
 import { useSchedule } from './useSchedule.js'
 
 const timeFields = [{ key: 'start', label: 'البدء' }, { key: 'end', label: 'الانتهاء' }]
+const viewerModals = ['details', 'sign-in']
 const today = ref(new Date())
 const firstDay = ref(weekStart(today.value))
+const dateCalendar = ref('gregory')
+const alternateCalendar = computed(() => dateCalendar.value === hijriCalendar ? 'gregory' : hijriCalendar)
 const narrowScreen = window.matchMedia('(max-width: 900px)')
 const isNarrow = ref(narrowScreen.matches)
 const chosenView = ref(null)
 const view = computed(() => chosenView.value ?? (isNarrow.value ? 'list' : 'week'))
 const chosenDay = ref(null)
+const modal = ref(null)
 const {
-  schedule, storageError, cloudConfigured, configurationError, user, authReady, authBusy, authError,
-  ready, busy, saving, loadError, writeError, canImport, signIn, signOut, refresh, applyChange, importLocal,
-} = useSchedule(firstDay.value)
+  schedule, storageError, cloudConfigured, configurationError, user, authBusy, authError,
+  ready, canEdit, busy, saving, loadError, writeError, canImport, signIn, signOut, refresh, applyChange, importLocal,
+} = useSchedule(firstDay.value, () => modal.value !== null && !viewerModals.includes(modal.value))
 const sessions = computed(() => schedule.value.sessions)
 const roomOptions = computed(() => schedule.value.rooms)
 const assignedRooms = computed(() => new Set(sessions.value.map(session => session.room)))
 const roomFilter = ref(null)
 const dialog = ref(null)
 const sessionTitle = ref(null)
-const modal = ref(null)
 const selectedId = ref(null)
 const draft = ref({})
 const formError = ref('')
@@ -41,8 +44,13 @@ const todayKey = computed(() => dateKey(today.value))
 const isCurrentWeek = computed(() => dateKey(firstDay.value) === dateKey(weekStart(today.value)))
 const dates = computed(() => dayNames.map((name, index) => {
   const date = addDays(firstDay.value, index)
-  return { name, date, key: dateKey(date) }
+  return { name, date, key: dateKey(date), number: dayOfMonth(date, dateCalendar.value), label: longDate(date, dateCalendar.value) }
 }))
+const dateRanges = computed(() => {
+  const first = dates.value[0].date
+  const last = dates.value[6].date
+  return [weekLabel(first, last, dateCalendar.value), weekLabel(first, last, alternateCalendar.value)]
+})
 const activeDate = computed(() => dates.value.find(day => day.key === chosenDay.value)
   ?? dates.value.find(day => day.key === todayKey.value)
   ?? dates.value[0])
@@ -69,6 +77,7 @@ const days = computed(() => dates.value.map(day => {
 const agendaDays = computed(() => days.value.filter(day => day.entries.length))
 const calendarDays = computed(() => isNarrow.value ? days.value.filter(day => day.key === activeDate.value.key) : days.value)
 const selected = computed(() => sessions.value.find(session => session.id === selectedId.value))
+const selectedDate = computed(() => selected.value ? new Date(`${selected.value.date}T12:00:00`) : null)
 const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
   const count = weeklySessions.value.length
@@ -84,13 +93,15 @@ const modalTitle = computed(() => {
   if (modal.value === 'examples') return 'مسح الحصص التجريبية'
   if (modal.value === 'rooms') return 'إدارة الغرف'
   if (modal.value === 'import') return 'استيراد الجدول المحلي'
+  if (modal.value === 'sign-in') return 'تسجيل الدخول'
   return selected.value?.title
 })
 
-watch([user, ready], ([account, available]) => {
-  if (!cloudConfigured || (account && available)) return
-  dialog.value?.close()
-  roomFilter.value = null
+watch(canEdit, allowed => {
+  if (!allowed && modal.value && !viewerModals.includes(modal.value)) dialog.value?.close()
+})
+watch(selected, session => {
+  if (!session && modal.value === 'details') dialog.value?.close()
 })
 watch(roomOptions, rooms => {
   if (roomFilter.value && !rooms.includes(roomFilter.value)) roomFilter.value = null
@@ -104,7 +115,7 @@ onMounted(() => narrowScreen.addEventListener('change', updateScreen))
 onUnmounted(() => narrowScreen.removeEventListener('change', updateScreen))
 
 async function logIn() {
-  if (await signIn(email.value.trim(), password.value)) password.value = ''
+  if (await signIn(email.value.trim(), password.value) && modal.value === 'sign-in') closeModal()
 }
 
 function goToToday() {
@@ -114,9 +125,12 @@ function goToToday() {
 }
 
 async function openModal(kind) {
+  if (!canEdit.value && !viewerModals.includes(kind)) return
+  if (kind === 'sign-in') authError.value = ''
   writeError.value = ''
   modal.value = kind
   await nextTick()
+  if (modal.value !== kind) return
   if (!dialog.value.open) dialog.value.showModal()
   if (kind === 'form' && !isNarrow.value) sessionTitle.value?.focus()
 }
@@ -146,6 +160,11 @@ function closeModal() {
   if (!saving.value) dialog.value?.close()
 }
 
+function resetModal() {
+  if (modal.value === 'sign-in') password.value = ''
+  modal.value = null
+}
+
 async function saveSession() {
   const entry = draft.value
   const editing = selectedId.value !== null
@@ -157,11 +176,11 @@ async function saveSession() {
     room: entry.room || '', link: roomUrl(link),
   }
 
-  if (!session.title || !session.teacher) formError.value = 'أدخل اسم الحصة واسم المعلّم.'
+  if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحصة واسم المعلّمة.'
   else if (session.end <= session.start) formError.value = 'يجب أن يكون وقت الانتهاء بعد وقت البدء.'
-  else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختر غرفة من القائمة.'
-  else if (!link) formError.value = 'أدخل رابط الغرفة.'
-  else if (!session.link) formError.value = 'أدخل رابطًا صالحًا يبدأ بـ https:// أو http://.'
+  else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختاري غرفة من القائمة.'
+  else if (!link) formError.value = 'أدخلي رابط الغرفة.'
+  else if (!session.link) formError.value = 'أدخلي رابطًا صالحًا يبدأ بـ https:// أو http://.'
   else {
     const saved = await applyChange(
       state => ({ ...state, sessions: editing
@@ -223,13 +242,20 @@ function blockStyle(block) {
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
-        <span class="brand-mark"><CalendarDays :size="24" :stroke-width="1.8" /></span>
+        <span class="brand-mark"><MoonStar :size="25" :stroke-width="1.6" aria-hidden="true" /></span>
         <div class="brand-text">
           <span class="brand-name">موعد</span>
-          <span class="brand-caption">منظّم الحصص</span>
+          <span class="brand-caption">جدول الحصص</span>
         </div>
       </div>
-      <div class="header-date"><CalendarDays :size="17" /> <span>{{ longDate(today) }}</span></div>
+      <div class="header-tools">
+        <div class="header-date"><CalendarDays :size="16" aria-hidden="true" /> <time :datetime="todayKey">{{ longDate(today, dateCalendar) }}</time></div>
+        <div v-if="cloudConfigured && !configurationError" class="account-actions">
+          <span v-if="user && ready && !canEdit" class="viewer-status">عرض فقط</span>
+          <button v-if="user" type="button" class="button account-button" :disabled="saving || authBusy" @click="signOut"><UserRound :size="17" /> تسجيل الخروج</button>
+          <button v-else type="button" class="button account-button" @click="openModal('sign-in')"><UserRound :size="17" /> تسجيل الدخول</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -237,19 +263,12 @@ function blockStyle(block) {
     <section class="account-panel" aria-labelledby="account-title">
       <h1 id="account-title">الجدول المشترك</h1>
       <p v-if="configurationError" class="form-error" role="alert">أكمل إعداد عنوان المشروع والمفتاح القابل للنشر في Supabase.</p>
-      <p v-else-if="!authReady || (user && !loadError)" role="status">جارٍ تحميل الجدول…</p>
-      <form v-else-if="!user" class="account-form" @submit.prevent="logIn">
-        <label>البريد الإلكتروني<input v-model="email" type="email" dir="ltr" autocomplete="username" required /></label>
-        <label>كلمة المرور<input v-model="password" type="password" dir="ltr" autocomplete="current-password" required /></label>
-        <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
-        <button type="submit" class="button primary" :disabled="authBusy">{{ authBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول' }}</button>
-      </form>
+      <p v-else-if="!loadError" role="status">جارٍ تحميل الجدول…</p>
       <template v-else>
         <p class="form-error" role="alert">{{ loadError }}</p>
         <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
         <div class="dialog-actions">
           <button type="button" class="button primary" :disabled="busy" @click="refresh">إعادة المحاولة</button>
-          <button type="button" class="button secondary" :disabled="authBusy" @click="signOut">تسجيل الخروج</button>
         </div>
       </template>
     </section>
@@ -261,23 +280,24 @@ function blockStyle(block) {
         <h1>الجدول الأسبوعي</h1>
         <p aria-live="polite">{{ summary }}</p>
       </div>
-      <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حصة</button>
+      <div v-if="canEdit" class="heading-actions">
+        <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حصة</button>
+        <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
+      </div>
     </div>
 
     <p v-if="storageError" class="storage-error" role="status">تعذّر حفظ التغييرات في هذا المتصفح.</p>
-    <div v-if="cloudConfigured" class="cloud-actions">
-      <span>الجدول المشترك</span>
-      <button type="button" class="button secondary" :disabled="busy" @click="refresh"><RefreshCw :size="15" /> تحديث</button>
-      <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
-      <button type="button" class="button secondary" :disabled="busy || authBusy" @click="signOut">تسجيل الخروج</button>
-    </div>
-    <p v-if="loadError || authError" class="storage-error" role="alert">{{ loadError || authError }}</p>
+    <p v-if="loadError || (user && authError)" class="storage-error" role="alert">{{ loadError || authError }}</p>
 
     <section class="calendar-panel" aria-label="جدول الحصص">
       <div class="toolbar">
         <div class="toolbar-date">
-          <span class="toolbar-icon"><CalendarRange :size="21" :stroke-width="1.8" /></span>
-          <h2 aria-live="polite">{{ weekLabel(dates[0].date, dates[6].date) }}</h2>
+          <span class="toolbar-icon"><CalendarRange :size="21" :stroke-width="1.8" aria-hidden="true" /></span>
+          <div class="week-period" aria-live="polite">
+            <h2>{{ dateRanges[0] }}</h2>
+            <p class="date-secondary">{{ dateRanges[1] }}</p>
+          </div>
+          <button v-if="cloudConfigured" type="button" class="icon-button refresh-schedule" :disabled="busy" aria-label="تحديث الجدول" title="تحديث الجدول" @click="refresh"><RefreshCw :size="17" aria-hidden="true" /></button>
         </div>
         <div class="toolbar-actions">
           <div class="week-navigation" role="group" aria-label="التنقل بين الأسابيع">
@@ -289,6 +309,10 @@ function blockStyle(block) {
             <button type="button" :aria-pressed="view === 'week'" @click="chosenView = 'week'"><Columns3 :size="16" /> أسبوع</button>
             <button type="button" :aria-pressed="view === 'list'" @click="chosenView = 'list'"><List :size="17" /> قائمة</button>
           </div>
+          <div class="view-switch calendar-switch" role="group" aria-label="التقويم">
+            <button type="button" :aria-pressed="dateCalendar === 'gregory'" @click="dateCalendar = 'gregory'">ميلادي</button>
+            <button type="button" :aria-pressed="dateCalendar === hijriCalendar" @click="dateCalendar = hijriCalendar">هجري</button>
+          </div>
           <div class="room-tools">
             <span class="select-field room-filter">
               <select v-model="roomFilter" aria-label="تصفية حسب الغرفة">
@@ -298,7 +322,7 @@ function blockStyle(block) {
               </select>
               <ChevronDown :size="16" aria-hidden="true" />
             </span>
-            <button type="button" class="button secondary manage-rooms" @click="openModal('rooms')"><DoorOpen :size="16" /> إدارة الغرف</button>
+            <button v-if="canEdit" type="button" class="button secondary manage-rooms" @click="openModal('rooms')"><DoorOpen :size="16" /> إدارة الغرف</button>
           </div>
         </div>
       </div>
@@ -314,10 +338,10 @@ function blockStyle(block) {
             :class="{ 'has-sessions': day.entries.length }"
             :aria-pressed="day.key === activeDate.key"
             :aria-current="day.key === todayKey ? 'date' : undefined"
-            :aria-label="`${longDate(day.date)}${day.entries.length ? `، عدد الحصص ${day.entries.length}` : ''}`"
+            :aria-label="`${day.label}${day.entries.length ? `، عدد الحصص ${day.entries.length}` : ''}`"
             @click="chosenDay = day.key">
             <span>{{ day.name }}</span>
-            <strong>{{ day.date.getDate() }}</strong>
+            <strong>{{ day.number }}</strong>
           </button>
         </div>
         <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
@@ -329,10 +353,10 @@ function blockStyle(block) {
             <div class="axis-heading">الوقت</div>
             <div v-for="hour in hours" :key="hour" class="axis-hour"><bdi dir="ltr">{{ formatTime(`${hour}:00`) }}</bdi></div>
           </div>
-          <section v-for="day in calendarDays" :key="day.key" class="day-column" :class="{ 'is-today': day.key === todayKey, weekend: day.date.getDay() >= 5 }" :aria-label="longDate(day.date)">
+          <section v-for="day in calendarDays" :key="day.key" class="day-column" :class="{ 'is-today': day.key === todayKey, weekend: day.date.getDay() >= 5 }" :aria-label="day.label">
             <h3 class="day-heading" :aria-current="day.key === todayKey ? 'date' : undefined">
               <span class="day-name">{{ day.name }}</span>
-              <span class="day-number">{{ day.date.getDate() }}</span>
+              <span class="day-number">{{ day.number }}</span>
             </h3>
             <div class="day-timeline">
               <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
@@ -342,9 +366,9 @@ function blockStyle(block) {
                     <Clock3 :size="13" />
                     <span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
                   </span>
-                  <span v-if="block.height >= 52" class="card-row"><GraduationCap :size="14" /><span :title="`المعلّم: ${block.session.teacher}`">{{ block.session.teacher }}</span></span>
+                  <span v-if="block.height >= 52" class="card-row"><GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{ block.session.teacher }}</span></span>
                   <span v-if="block.height >= 100 && block.session.coordinator" class="card-row"><ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{ block.session.coordinator }}</span></span>
-                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row"><Link2 :size="13" /> رابط الغرفة مطلوب</span>
+                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row"><Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
                   <span v-else-if="block.height >= 83 && block.session.room" class="card-row"><DoorOpen :size="13" /><span>{{ block.session.room }}</span></span>
                 </button>
                 <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="15" /></a>
@@ -358,17 +382,17 @@ function blockStyle(block) {
         <div v-if="!agendaDays.length" class="empty-state">
           <CalendarDays :size="29" />
           <p>لا توجد حصص في هذا الأسبوع.</p>
-          <button type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حصة</button>
+          <button v-if="canEdit" type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حصة</button>
         </div>
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
-          <h3>{{ longDate(day.date) }}</h3>
+          <h3>{{ day.label }}</h3>
           <div v-for="session in day.entries" :key="session.id" class="agenda-row" :class="{ 'needs-link': !roomUrl(session.link) }">
             <button type="button" class="agenda-card" @click="showDetails(session)">
               <span class="agenda-time"><Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span></span>
               <strong>{{ session.title }}</strong>
               <span class="agenda-detail"><GraduationCap :size="17" /> {{ session.teacher }}</span>
               <span v-if="session.coordinator" class="agenda-detail"><ShieldCheck :size="16" /> {{ session.coordinator }}</span>
-              <span v-if="!roomUrl(session.link)" class="agenda-detail"><Link2 :size="16" /> رابط الغرفة مطلوب</span>
+              <span v-if="!roomUrl(session.link)" class="agenda-detail"><Link2 :size="16" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
               <span v-else-if="session.room" class="agenda-detail"><DoorOpen :size="16" /> {{ session.room }}</span>
             </button>
             <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="17" /></a>
@@ -377,23 +401,32 @@ function blockStyle(block) {
       </div>
     </section>
 
-    <div v-if="hasExamples" class="calendar-footer">
+    <div v-if="canEdit && hasExamples" class="calendar-footer">
       <button type="button" class="examples-button" @click="openModal('examples')">مسح الحصص التجريبية</button>
     </div>
   </main>
 
-  <dialog ref="dialog" class="session-dialog" aria-labelledby="dialog-title" @click.self="closeModal" @cancel="saving && $event.preventDefault()" @close="modal = null">
+  <dialog ref="dialog" class="session-dialog" aria-labelledby="dialog-title" @click.self="closeModal" @cancel="saving && $event.preventDefault()" @close="resetModal">
     <div v-if="modal" class="dialog-content">
       <header class="dialog-header">
         <h2 id="dialog-title">{{ modalTitle }}</h2>
         <button type="button" class="icon-button" aria-label="إغلاق" :disabled="saving" @click="closeModal"><X :size="21" /></button>
       </header>
-      <p v-if="writeError || (!ready && loadError)" class="storage-error form-error" role="alert">{{ writeError || loadError }}</p>
+      <p v-if="modal !== 'sign-in' && (writeError || (!ready && loadError))" class="storage-error form-error" role="alert">{{ writeError || loadError }}</p>
 
-      <form v-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">
+      <form v-if="modal === 'sign-in'" class="account-form" @submit.prevent="logIn">
+        <label>البريد الإلكتروني<input v-model="email" type="email" dir="ltr" autocomplete="username" required /></label>
+        <label>كلمة المرور<input v-model="password" type="password" dir="ltr" autocomplete="current-password" required /></label>
+        <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
+        <button type="submit" class="button primary" :disabled="authBusy">{{ authBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول' }}</button>
+      </form>
+
+      <form v-else-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">
         <label class="full-field">اسم الحصة<input ref="sessionTitle" v-model="draft.title" required maxlength="100" placeholder="مثال: اللغة العربية" /></label>
         <div class="full-field date-time-fields">
-          <label>التاريخ<input v-model="draft.date" type="date" required /></label>
+          <label class="date-field">التاريخ الميلادي<input v-model="draft.date" type="date" required />
+            <time v-if="draft.date && dateCalendar === hijriCalendar" class="date-secondary" :datetime="draft.date">{{ longDate(new Date(`${draft.date}T12:00:00`), hijriCalendar) }}</time>
+          </label>
           <fieldset v-for="field in timeFields" :key="field.key" class="time-field">
             <legend>وقت {{ field.label }}</legend>
             <div class="clock-inputs" dir="ltr">
@@ -407,7 +440,7 @@ function blockStyle(block) {
             </div>
           </fieldset>
         </div>
-        <label>المعلّم<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّم" /></label>
+        <label>المعلّمة<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّمة" /></label>
         <label>المشرفة<input v-model="draft.coordinator" maxlength="100" placeholder="اسم المشرفة (اختياري)" /></label>
         <label class="full-field">الغرفة
           <span class="select-field">
@@ -439,18 +472,21 @@ function blockStyle(block) {
 
       <template v-else-if="modal === 'details' && selected">
         <dl class="session-details">
-          <div><dt><CalendarDays :size="17" /> التاريخ</dt><dd>{{ longDate(new Date(`${selected.date}T12:00:00`)) }}</dd></div>
+          <div><dt><CalendarDays :size="17" /> التاريخ</dt><dd class="date-pair">
+            <time :datetime="selected.date">{{ longDate(selectedDate, dateCalendar) }}</time>
+            <time class="date-secondary" :datetime="selected.date">{{ longDate(selectedDate, alternateCalendar) }}</time>
+          </dd></div>
           <div><dt><Clock3 :size="17" /> الوقت</dt><dd><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(selected.end) }}</bdi></span></dd></div>
-          <div><dt><GraduationCap :size="18" /> المعلّم</dt><dd>{{ selected.teacher }}</dd></div>
+          <div><dt><GraduationCap :size="18" /> المعلّمة</dt><dd>{{ selected.teacher }}</dd></div>
           <div v-if="selected.coordinator"><dt><ShieldCheck :size="17" /> المشرفة</dt><dd>{{ selected.coordinator }}</dd></div>
           <div v-if="selected.room"><dt><DoorOpen :size="17" /> اسم الغرفة</dt><dd>{{ selected.room }}</dd></div>
           <div>
             <dt><Link2 :size="17" /> رابط الغرفة</dt>
             <dd v-if="roomUrl(selected.link)"><a :href="roomUrl(selected.link)" target="_blank" rel="noopener noreferrer">فتح الرابط <ArrowUpRight :size="16" /></a></dd>
-            <dd v-else class="form-error">أضف الرابط من تعديل الحصة.</dd>
+            <dd v-else class="form-error">{{ canEdit ? 'أضف الرابط من تعديل الحصة.' : 'الرابط غير متاح.' }}</dd>
           </div>
         </dl>
-        <div class="dialog-actions">
+        <div v-if="canEdit" class="dialog-actions">
           <button type="button" class="button primary" @click="openForm(selected)"><Pencil :size="16" /> تعديل</button>
           <button type="button" class="button danger" @click="openModal('delete')"><Trash2 :size="16" /> حذف</button>
         </div>
