@@ -384,6 +384,36 @@ h1, h2, h3, p { margin: 0; }
   --type-accent: #a47940;
   --type-text: #684b28;
 }
+[data-color='coral'] {
+  --type-bg: #fae4e0;
+  --type-line: #edc8c0;
+  --type-accent: #b45449;
+  --type-text: #76352f;
+}
+[data-color='teal'] {
+  --type-bg: #e0f2ef;
+  --type-line: #bedfd9;
+  --type-accent: #398374;
+  --type-text: #255d54;
+}
+[data-color='peach'] {
+  --type-bg: #fce9dc;
+  --type-line: #edcfbb;
+  --type-accent: #b86c40;
+  --type-text: #74472d;
+}
+[data-color='indigo'] {
+  --type-bg: #e5e9fc;
+  --type-line: #cbd4f2;
+  --type-accent: #5c6ea7;
+  --type-text: #3f4e82;
+}
+[data-color='stone'] {
+  --type-bg: #ece9e7;
+  --type-line: #d9d1cd;
+  --type-accent: #7b6d67;
+  --type-text: #4e4541;
+}
 .session-block {
   position: absolute;
   container-type: inline-size;

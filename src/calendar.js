@@ -14,6 +14,11 @@ export const sessionColors = [
   { value: 'sage', label: 'أخضر' },
   { value: 'sky', label: 'أزرق' },
   { value: 'gold', label: 'ذهبي' },
+  { value: 'coral', label: 'مرجاني' },
+  { value: 'teal', label: 'تركوازي' },
+  { value: 'peach', label: 'خوخي' },
+  { value: 'indigo', label: 'نيلي' },
+  { value: 'stone', label: 'رمادي' },
 ]
 export const exampleRoomUrl = 'https://example.com/'
 export const predefinedRooms = {
