@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { roomUrl } from './calendar.js'
+import { normalizeSessionColor, roomUrl } from './calendar.js'
 
 const url = import.meta.env?.VITE_SUPABASE_URL?.trim()
 const key = import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
@@ -33,6 +33,7 @@ function sessionFields(session) {
     coordinator: session.coordinator || '',
     meeting_url: roomUrl(session.link),
     demo: Boolean(session.demo),
+    color: normalizeSessionColor(session.color),
   }
 }
 
@@ -54,6 +55,7 @@ export async function readSchedule() {
       room: names.get(session.room_id) ?? '',
       link: session.meeting_url,
       demo: session.demo,
+      color: normalizeSessionColor(session.color),
     })),
   }
 }

@@ -8,6 +8,13 @@ const dateFormats = Object.fromEntries(['gregory', hijriCalendar].map(calendar =
 
 export const hourHeight = 52
 export const dayNames = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+export const sessionColors = [
+  { value: 'rose', label: 'وردي' },
+  { value: 'lilac', label: 'بنفسجي' },
+  { value: 'sage', label: 'أخضر' },
+  { value: 'sky', label: 'أزرق' },
+  { value: 'gold', label: 'ذهبي' },
+]
 export const exampleRoomUrl = 'https://example.com/'
 export const predefinedRooms = {
   101: 'قاعة ١٠١',
@@ -30,6 +37,10 @@ export function dateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
+export function normalizeSessionColor(value) {
+  return sessionColors.some(color => color.value === value) ? value : sessionColors[0].value
+}
+
 export function sessionSeriesId(id) {
   return id.replace(/^repeat:\d{4}-\d{2}-\d{2}:/, '')
 }
@@ -41,6 +52,10 @@ export function copySessionToDate(session, date) {
 export function weekLabel(first, last, calendar = 'gregory') {
   const formatter = dateFormats[calendar].date
   return formatter.formatRange?.(first, last) ?? `${formatter.format(first)} – ${formatter.format(last)}`
+}
+
+export function dateLabel(date, calendar = 'gregory') {
+  return dateFormats[calendar].date.format(date)
 }
 
 export function dayOfMonth(date, calendar = 'gregory') {

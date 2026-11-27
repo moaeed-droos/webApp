@@ -310,10 +310,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .day-name { color: #62575c; font-size: .875rem; }
 .day-number { display: grid; place-items: center; width: 30px; height: 30px; font-size: 1.12rem; font-weight: 700; line-height: 1; }
-.day-delete {
+.day-delete, .day-share {
   position: absolute;
   inset-block-start: calc((var(--heading-height) - 26px) / 2);
-  inset-inline-end: 4px;
   display: grid;
   place-items: center;
   width: 26px;
@@ -324,10 +323,15 @@ h1, h2, h3, p { margin: 0; }
   background: transparent;
   color: var(--muted);
 }
+.day-delete { inset-inline-end: 4px; }
+.day-share { inset-inline-start: 4px; color: #38684e; }
 .day-delete:hover { background: #f7dfe2; color: #952f43; }
+.day-share:hover { background: #eaf4ec; }
 .day-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 6px;
   padding: 5px 10px;
   border-block-end: 1px solid var(--line);
   background: var(--paper);
@@ -344,7 +348,7 @@ h1, h2, h3, p { margin: 0; }
   background-size: 100% var(--hour-height);
 }
 
-.session-block, .agenda-row {
+.session-block, .agenda-row, [data-color='rose'] {
   --type-bg: #f6e9ef;
   --type-line: #ead2df;
   --type-accent: #a05f83;
@@ -355,6 +359,30 @@ h1, h2, h3, p { margin: 0; }
   --type-line: #edccd3;
   --type-accent: #9b4b62;
   --type-text: #683447;
+}
+[data-color='lilac'] {
+  --type-bg: #eee8f7;
+  --type-line: #d8cce7;
+  --type-accent: #785f98;
+  --type-text: #503e6a;
+}
+[data-color='sage'] {
+  --type-bg: #e7f0e8;
+  --type-line: #c9ddce;
+  --type-accent: #4c8262;
+  --type-text: #2d5743;
+}
+[data-color='sky'] {
+  --type-bg: #e7eff9;
+  --type-line: #cbdcee;
+  --type-accent: #577eac;
+  --type-text: #2f527a;
+}
+[data-color='gold'] {
+  --type-bg: #f9eed6;
+  --type-line: #e8d6a9;
+  --type-accent: #a47940;
+  --type-text: #684b28;
 }
 .session-block {
   position: absolute;
@@ -420,8 +448,10 @@ h1, h2, h3, p { margin: 0; }
 .agenda { padding: 12px 24px 22px; min-height: 250px; }
 .agenda-day { padding-block-start: 15px; }
 .agenda-day-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-block-end: 7px; }
+.agenda-day-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .agenda-day h3 { font-weight: 600; font-size: .94rem; color: #5c4e54; }
 .day-actions .button, .agenda-day-heading .button { min-height: 32px; padding: 3px 8px; font-size: .83rem; }
+.share-day-button svg { color: #38684e; }
 .agenda-row {
   --action-size: 32px;
   --action-inset: 10px;
@@ -501,6 +531,19 @@ h1, h2, h3, p { margin: 0; }
 }
 .session-form input::placeholder, .room-form input::placeholder { color: #797077; }
 .session-form .select-field > select { padding-inline-end: 30px; }
+.session-form .color-field > select { padding-inline-start: 34px; }
+.color-swatch {
+  position: absolute;
+  inset-inline-start: 10px;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--type-accent);
+  border-radius: 50%;
+  background: var(--type-bg);
+  pointer-events: none;
+}
 .session-form :is(input, select):focus, .room-form input:focus, .account-form input:focus { outline: 2px solid #a3516d; outline-offset: -1px; }
 .session-form input[type='date'] { direction: ltr; font-variant-numeric: tabular-nums; }
 .date-field { align-content: start; }
@@ -575,6 +618,22 @@ h1, h2, h3, p { margin: 0; }
 .repeat-week-day:has(input:checked) { border-color: var(--accent); background: #f6e9ef; color: var(--accent); }
 .repeat-week-day.unavailable { opacity: .58; cursor: default; }
 .repeat-week > .primary { justify-self: start; }
+.share-date { margin-block-end: 9px; color: var(--muted); }
+.share-message {
+  display: block;
+  width: 100%;
+  max-height: min(52dvh, 390px);
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  line-height: 1.6;
+}
+.share-message:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share-copy-status { margin-block-start: 8px; color: #38684e; font-size: .875rem; }
 .confirm-copy { margin-block-end: 18px; overflow-wrap: anywhere; }
 
 .room-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

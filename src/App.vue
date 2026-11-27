@@ -2,21 +2,23 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowUpRight, BookOpen, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
-  DoorOpen, GraduationCap, Link2, List, Pencil, Plus, RefreshCw, Repeat2, ShieldCheck, Trash2, UserRound, X,
+  Copy, DoorOpen, GraduationCap, Link2, List, MessageCircle, Pencil, Plus, RefreshCw, Repeat2, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
 import quranStudyHero from './assets/quran-study-hero.jpg'
 import {
   addDays, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
-  longDate, minutes, roomUrl, sessionSeriesId, toClockTime, toStoredTime, weekLabel, weekStart,
+  longDate, minutes, normalizeSessionColor, roomUrl, sessionColors, sessionSeriesId, toClockTime, toStoredTime,
+  weekLabel, weekStart,
 } from './calendar.js'
 import {
   changeRoom, createRoom, deleteExamples, deleteSession, deleteSessionsOnDate, writeSession, writeSessionCopies,
 } from './cloudSchedule.js'
 import RoomManager from './RoomManager.vue'
 import { useSchedule } from './useSchedule.js'
+import { formatWhatsAppDay } from './whatsapp.js'
 
 const timeFields = [{ key: 'start', label: 'البدء' }, { key: 'end', label: 'الانتهاء' }]
-const viewerModals = ['details', 'sign-in']
+const viewerModals = ['details', 'sign-in', 'share-day']
 const repeatIntervals = [{ days: 1, label: 'اليوم التالي' }, { days: 7, label: 'الأسبوع التالي' }]
 const today = ref(new Date())
 const firstDay = ref(weekStart(today.value))
@@ -41,6 +43,9 @@ const selectedId = ref(null)
 const repeatWeekOffset = ref(7)
 const repeatSelection = ref([])
 const dayToDelete = ref(null)
+const dayToShare = ref(null)
+const messageField = ref(null)
+const copyStatus = ref('')
 const draft = ref({})
 const formError = ref('')
 const email = ref('')
@@ -103,6 +108,7 @@ const daySessionCounts = computed(() => {
   return counts
 })
 const deleteDayCount = computed(() => daySessionCounts.value.get(dayToDelete.value?.key) ?? 0)
+const whatsAppMessage = computed(() => dayToShare.value ? formatWhatsAppDay(dayToShare.value, sessions.value) : '')
 const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
   const count = weeklySessions.value.length
@@ -121,6 +127,7 @@ const modalTitle = computed(() => {
   if (modal.value === 'sign-in') return 'تسجيل الدخول'
   if (modal.value === 'repeat') return 'تكرار الحلقة'
   if (modal.value === 'delete-day') return 'حذف حلقات اليوم'
+  if (modal.value === 'share-day') return 'رسالة واتساب'
   return selected.value?.title
 })
 
@@ -175,6 +182,7 @@ function openForm(session = null) {
     ...session,
     id: session?.id ?? globalThis.crypto?.randomUUID?.() ?? String(Date.now()),
     room: session ? session.room || '' : roomFilter.value ?? '',
+    color: normalizeSessionColor(session?.color),
     start: toClockTime(session?.start ?? '09:00'),
     end: toClockTime(session?.end ?? '10:00'),
   }
@@ -190,6 +198,28 @@ function openSessionModal(session, kind = 'details') {
 function openDeleteDay(day) {
   dayToDelete.value = day
   openModal('delete-day')
+}
+
+function openShareDay(day) {
+  dayToShare.value = day
+  copyStatus.value = ''
+  openModal('share-day')
+}
+
+async function copyWhatsAppMessage() {
+  const field = messageField.value
+  if (!user.value || !field) return
+
+  let status = 'تم نسخ الرسالة.'
+  try {
+    await navigator.clipboard.writeText(whatsAppMessage.value)
+  } catch {
+    if (messageField.value !== field) return
+    field.focus()
+    field.select()
+    status = 'الرسالة محدّدة. انسخيها من قائمة النسخ.'
+  }
+  if (messageField.value === field) copyStatus.value = status
 }
 
 function closeModal() {
@@ -215,6 +245,7 @@ async function saveSession() {
     date: entry.date, start: toStoredTime(entry.start), end: toStoredTime(entry.end),
     title: entry.title.trim(), teacher: entry.teacher.trim(), coordinator: (entry.coordinator || '').trim(),
     room: entry.room || '', link: roomUrl(link),
+    color: normalizeSessionColor(entry.color),
   }
 
   if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحلقة واسم المعلّمة.'
@@ -425,9 +456,12 @@ function blockStyle(block) {
             <strong>{{ day.number }}</strong>
           </button>
         </div>
-        <div v-if="isNarrow && canEdit && daySessionCounts.get(activeDate.key)" class="day-actions">
-          <button type="button" class="button danger" :disabled="busy" :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
+        <div v-if="isNarrow && daySessionCounts.get(activeDate.key)" class="day-actions">
+          <button v-if="canEdit" type="button" class="button danger" :disabled="busy" :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
             <Trash2 :size="15" /> حذف حلقات هذا اليوم
+          </button>
+          <button type="button" class="button secondary share-day-button" @click="openShareDay(activeDate)">
+            <MessageCircle :size="16" /> رسالة واتساب
           </button>
         </div>
         <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
@@ -444,12 +478,17 @@ function blockStyle(block) {
               <span class="day-name">{{ day.name }}</span>
               <span class="day-number">{{ day.number }}</span>
             </h3>
+            <button v-if="!isNarrow && daySessionCounts.get(day.key)" type="button" class="day-share"
+              :aria-label="`رسالة واتساب ليوم ${day.label}`" title="رسالة واتساب" @click="openShareDay(day)">
+              <MessageCircle :size="16" />
+            </button>
             <button v-if="!isNarrow && canEdit && daySessionCounts.get(day.key)" type="button" class="day-delete"
               :disabled="busy" :aria-label="`حذف حلقات ${day.label}`" title="حذف جميع حلقات هذا اليوم" @click="openDeleteDay(day)">
               <Trash2 :size="15" />
             </button>
             <div class="day-timeline">
-              <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
+              <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :data-color="normalizeSessionColor(block.session.color)"
+                :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
                 <button type="button" class="session-card" :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`" @click="openSessionModal(block.session)">
                   <strong class="session-title">{{ block.session.title }}</strong>
                   <span v-if="block.height >= 37" class="card-row session-time">
@@ -480,10 +519,15 @@ function blockStyle(block) {
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
           <div class="agenda-day-heading">
             <h3>{{ day.label }}</h3>
-            <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
-              :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)"><Trash2 :size="15" /> حذف حلقات هذا اليوم</button>
+            <div class="agenda-day-actions">
+              <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
+                :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)"><Trash2 :size="15" /> حذف حلقات هذا اليوم</button>
+              <button type="button" class="button secondary share-day-button" @click="openShareDay(day)">
+                <MessageCircle :size="16" /> رسالة واتساب
+              </button>
+            </div>
           </div>
-          <div v-for="session in day.entries" :key="session.id" class="agenda-row" :class="{ 'needs-link': !roomUrl(session.link) }">
+          <div v-for="session in day.entries" :key="session.id" class="agenda-row" :data-color="normalizeSessionColor(session.color)" :class="{ 'needs-link': !roomUrl(session.link) }">
             <button type="button" class="agenda-card" @click="openSessionModal(session)">
               <span class="agenda-time"><Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span></span>
               <strong>{{ session.title }}</strong>
@@ -542,12 +586,21 @@ function blockStyle(block) {
         </div>
         <label>المعلّمة<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّمة" /></label>
         <label>المشرفة<input v-model="draft.coordinator" maxlength="100" placeholder="اسم المشرفة (اختياري)" /></label>
-        <label class="full-field">الغرفة
+        <label>الغرفة
           <span class="select-field">
             <select v-model="draft.room">
               <option value="">بدون غرفة</option>
               <option v-for="room in roomOptions" :key="room" :value="room">{{ room }}</option>
             </select>
+            <ChevronDown :size="16" aria-hidden="true" />
+          </span>
+        </label>
+        <label>لون البطاقة
+          <span class="select-field color-field" :data-color="draft.color">
+            <select v-model="draft.color">
+              <option v-for="color in sessionColors" :key="color.value" :value="color.value">{{ color.label }}</option>
+            </select>
+            <span class="color-swatch" aria-hidden="true"></span>
             <ChevronDown :size="16" aria-hidden="true" />
           </span>
         </label>
@@ -635,6 +688,18 @@ function blockStyle(block) {
             <button type="button" class="button secondary" @click="openForm(selected)"><Pencil :size="16" /> تعديل الحلقة</button>
           </div>
         </template>
+      </template>
+
+      <template v-else-if="modal === 'share-day' && dayToShare">
+        <p class="share-date">{{ longDate(dayToShare.date, dateCalendar) }}</p>
+        <template v-if="whatsAppMessage">
+          <textarea ref="messageField" class="share-message" aria-label="نص رسالة واتساب" :value="whatsAppMessage" rows="14" readonly></textarea>
+          <div v-if="user" class="dialog-actions">
+            <button type="button" class="button primary" @click="copyWhatsAppMessage"><Copy :size="17" /> نسخ الرسالة</button>
+          </div>
+          <p v-if="user && copyStatus" class="share-copy-status" role="status">{{ copyStatus }}</p>
+        </template>
+        <p v-else>لا توجد حلقات في هذا اليوم.</p>
       </template>
 
       <template v-else-if="modal === 'delete-day' && dayToDelete">
