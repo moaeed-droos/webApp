@@ -364,6 +364,28 @@ h1, h2, h3, p { margin: 0; }
   background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--grid-line) 0);
   background-size: 100% var(--hour-height);
 }
+.day-timeline:has(.hour-slot) { --slot-rail: 26px; }
+.single-day .day-timeline:has(.hour-slot) { --slot-rail: 44px; }
+.hour-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: var(--hour-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #90647a;
+}
+.hour-slot svg { width: var(--slot-rail); }
+.hour-slot:not(:disabled):is(:hover, :focus-visible) { background: #f7eaf1; color: var(--accent); }
+.hour-slot:focus-visible { outline-offset: -2px; }
+.session-track {
+  position: absolute;
+  inset: 0;
+  inset-inline-end: var(--slot-rail, 0px);
+  pointer-events: none;
+}
 
 .session-block, .agenda-row, [data-color='rose'] {
   --type-bg: #f6e9ef;
@@ -433,6 +455,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .session-block {
   position: absolute;
+  pointer-events: auto;
   container-type: inline-size;
   inset-block-start: var(--block-top);
   inset-inline-start: calc(var(--block-start) + 5px);
@@ -530,7 +553,7 @@ h1, h2, h3, p { margin: 0; }
 .agenda-row:has(.agenda-actions) .agenda-card { padding-inline-end: calc(var(--action-size) + var(--action-inset) + 6px); }
 .agenda-row:has(.agenda-actions > :nth-child(2)) .agenda-card { padding-inline-end: calc(var(--action-size) * 2 + var(--action-inset) + 9px); }
 .agenda-time, .agenda-detail { display: flex; align-items: center; gap: 6px; font-size: .86rem; }
-.agenda-time { white-space: nowrap; }
+.agenda-time { flex-wrap: wrap; }
 .agenda-detail { min-width: 0; }
 .agenda-time svg, .agenda-detail svg { color: var(--type-accent); }
 .agenda-actions { inset-inline-end: var(--action-inset); }
@@ -619,6 +642,11 @@ h1, h2, h3, p { margin: 0; }
   background-size: 4px 4px;
   background-repeat: no-repeat;
 }
+.duration-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.session-form .duration-inputs label { display: flex; align-items: center; gap: 3px; min-width: 0; font-size: .75rem; }
+.duration-inputs input { padding-inline: 2px; text-align: center; appearance: textfield; }
+.duration-inputs input::-webkit-inner-spin-button, .duration-inputs input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.session-end-preview { grid-column: 1 / -1; }
 .form-error { color: #952f43; font-size: .86rem; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 13px; }
 .session-details { margin: 12px 0 16px; }
@@ -784,7 +812,7 @@ h1, h2, h3, p { margin: 0; }
   .session-form :is(input, select), .dialog-actions .button, .room-form :is(input, .button) { min-height: 44px; }
   .clock-inputs :is(input, select) { min-height: 42px; }
   .date-time-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .date-time-fields label:first-child { grid-column: 1 / -1; }
+  .date-time-fields > .date-field { grid-column: 1 / -1; }
   .dialog-actions .primary { flex: 1; }
 }
 

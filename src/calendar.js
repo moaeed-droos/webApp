@@ -7,6 +7,7 @@ const dateFormats = Object.fromEntries(['gregory', hijriCalendar].map(calendar =
 }]))
 
 export const hourHeight = 52
+export const minutesPerDay = 24 * 60
 export const dayNames = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
 export const sessionColors = [
   { value: 'rose', label: 'وردي' },
@@ -82,7 +83,7 @@ export function minutes(time) {
 
 export function toClockTime(time) {
   const [hour, minute] = time.split(':')
-  const hours = Number(hour)
+  const hours = Number(hour) % 24
   return { hour: hours % 12 || 12, minute, period: hours < 12 ? 'am' : 'pm' }
 }
 
@@ -94,6 +95,27 @@ export function toStoredTime({ hour, minute, period }) {
 export function formatTime(time) {
   const { hour, minute, period } = toClockTime(time)
   return `${hour}:${minute} ${period === 'am' ? 'ص' : 'م'}`
+}
+
+export function sessionEndFromDuration(start, duration) {
+  const endMinutes = minutes(start) + duration
+  if (!Number.isInteger(duration) || duration < 1 || endMinutes >= 2 * minutesPerDay) return null
+
+  const clockMinutes = endMinutes % minutesPerDay
+  const end = `${pad(Math.floor(clockMinutes / 60))}:${pad(clockMinutes % 60)}`
+  return { end, endsNextDay: endMinutes >= minutesPerDay }
+}
+
+export function sessionEndMinutes(session) {
+  return minutes(session.end) + (session.endsNextDay ? minutesPerDay : 0)
+}
+
+export function sessionEndsNextDay(session) {
+  return sessionEndMinutes(session) >= minutesPerDay
+}
+
+export function compareSessionTimes(a, b) {
+  return a.start.localeCompare(b.start) || sessionEndMinutes(a) - sessionEndMinutes(b)
 }
 
 export function roomUrl(value) {
@@ -128,9 +150,10 @@ export function demoSessions(first) {
 
 export function layoutDay(sessions, firstHour, timelineHeight) {
   const blocks = sessions.map(session => {
-    const toY = time => (minutes(time) / 60 - firstHour) * hourHeight
-    const height = Math.max(25, toY(session.end) - toY(session.start))
-    const top = Math.min(toY(session.start), timelineHeight - height)
+    const start = minutes(session.start)
+    const end = Math.min(sessionEndMinutes(session), minutesPerDay)
+    const height = Math.max(25, (end - start) / 60 * hourHeight)
+    const top = Math.min((start / 60 - firstHour) * hourHeight, timelineHeight - height)
     return { session, top, height, lane: 0, columns: 1 }
   })
 

@@ -6,9 +6,9 @@ import {
 } from 'lucide-vue-next'
 import quranStudyHero from './assets/quran-study-hero.jpg'
 import {
-  addDays, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar, hourHeight, layoutDay,
-  longDate, minutes, normalizeSessionColor, roomUrl, sessionColors, sessionSeriesId, toClockTime, toStoredTime,
-  weekLabel, weekStart,
+  addDays, compareSessionTimes, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar,
+  hourHeight, layoutDay, longDate, minutes, minutesPerDay, normalizeSessionColor, roomUrl, sessionColors,
+  sessionEndFromDuration, sessionEndMinutes, sessionEndsNextDay, sessionSeriesId, toClockTime, toStoredTime, weekLabel, weekStart,
 } from './calendar.js'
 import {
   changeRoom, createRoom, deleteExamples, deleteSession, deleteSessionsOnDate, writeSession, writeSessionCopies,
@@ -17,7 +17,6 @@ import RoomManager from './RoomManager.vue'
 import { useSchedule } from './useSchedule.js'
 import { formatWhatsAppDay } from './whatsapp.js'
 
-const timeFields = [{ key: 'start', label: 'البدء' }, { key: 'end', label: 'الانتهاء' }]
 const viewerModals = ['details', 'sign-in', 'share-day']
 const repeatIntervals = [{ days: 1, label: 'اليوم التالي' }, { days: 7, label: 'الأسبوع التالي' }]
 const today = ref(new Date())
@@ -47,6 +46,15 @@ const dayToShare = ref(null)
 const messageField = ref(null)
 const copyStatus = ref('')
 const draft = ref({})
+const draftTiming = computed(() => {
+  const { start, durationHours, durationMinutes } = draft.value
+  if (!start || start.hour === '' || start.minute === '') return null
+  if (!Number.isInteger(durationHours) || durationHours < 0 || !Number.isInteger(durationMinutes) || durationMinutes < 0 || durationMinutes > 59) return null
+
+  const storedStart = toStoredTime(start)
+  const ending = sessionEndFromDuration(storedStart, durationHours * 60 + durationMinutes)
+  return ending ? { start: storedStart, ...ending } : null
+})
 const formError = ref('')
 const email = ref('')
 const password = ref('')
@@ -69,13 +77,13 @@ const weeklySessions = computed(() => {
   const keys = new Set(dates.value.map(day => day.key))
   return sessions.value.filter(session => keys.has(session.date)
     && (roomFilter.value === null || (session.room || '') === roomFilter.value))
-    .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))
+    .sort(compareSessionTimes)
 })
 const firstHour = computed(() => weeklySessions.value.reduce(
   (earliest, session) => Math.min(earliest, Math.floor(minutes(session.start) / 60)), 8,
 ))
 const lastHour = computed(() => weeklySessions.value.reduce(
-  (latest, session) => Math.max(latest, Math.ceil(minutes(session.end) / 60)), 17,
+  (latest, session) => Math.max(latest, Math.ceil(Math.min(sessionEndMinutes(session), minutesPerDay) / 60)), 17,
 ))
 const hours = computed(() => Array.from(
   { length: lastHour.value - firstHour.value }, (_, index) => firstHour.value + index,
@@ -176,18 +184,20 @@ async function openModal(kind) {
   if (kind === 'form' && !isNarrow.value) sessionTitle.value?.focus()
 }
 
-function openForm(session = null) {
+function openForm(session = null, { date, start = '09:00' } = {}) {
   selectedId.value = session?.id ?? null
   const defaultDate = isNarrow.value && view.value === 'week' ? activeDate.value.key : dateKey(isCurrentWeek.value ? today.value : firstDay.value)
+  const duration = session ? sessionEndMinutes(session) - minutes(session.start) : 60
   draft.value = {
-    title: '', date: defaultDate,
+    title: '', date: date ?? defaultDate,
     teacher: '', coordinator: '', link: '',
     ...session,
     id: session?.id ?? globalThis.crypto?.randomUUID?.() ?? String(Date.now()),
     room: session ? session.room || '' : roomFilter.value ?? '',
     color: normalizeSessionColor(session?.color),
-    start: toClockTime(session?.start ?? '09:00'),
-    end: toClockTime(session?.end ?? '10:00'),
+    start: toClockTime(session?.start ?? start),
+    durationHours: Math.floor(duration / 60),
+    durationMinutes: duration % 60,
   }
   formError.value = ''
   openModal('form')
@@ -246,14 +256,14 @@ async function saveSession() {
   const link = (entry.link || '').trim()
   const session = {
     id: entry.id,
-    date: entry.date, start: toStoredTime(entry.start), end: toStoredTime(entry.end),
+    date: entry.date, ...draftTiming.value,
     title: entry.title.trim(), teacher: entry.teacher.trim(), coordinator: (entry.coordinator || '').trim(),
     room: entry.room || '', link: roomUrl(link),
     color: normalizeSessionColor(entry.color),
   }
 
   if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحلقة واسم المعلّمة.'
-  else if (session.end <= session.start) formError.value = 'يجب أن يكون وقت الانتهاء بعد وقت البدء.'
+  else if (!draftTiming.value) formError.value = 'أدخلي مدة أكبر من صفر تنتهي في يوم البدء أو اليوم التالي.'
   else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختاري غرفة من القائمة.'
   else if (!link) formError.value = 'أدخلي رابط الغرفة.'
   else if (!session.link) formError.value = 'أدخلي رابطًا صالحًا يبدأ بـ https:// أو http://.'
@@ -476,7 +486,7 @@ function blockStyle(block) {
         </div>
       </div>
 
-      <div v-if="roomFilter !== null && !weeklySessions.length" class="empty-state">
+      <div v-if="roomFilter !== null && !weeklySessions.length && (view !== 'week' || !canEdit)" class="empty-state">
         <BookOpen :size="29" aria-hidden="true" />
         <p>لا توجد حلقات مطابقة في هذا الأسبوع.</p>
         <button type="button" class="button secondary" @click="roomFilter = null">عرض كل الغرف</button>
@@ -503,7 +513,7 @@ function blockStyle(block) {
             <MessageCircle :size="16" /> رسالة واتساب
           </button>
         </div>
-        <div v-if="isNarrow && !calendarDays[0].entries.length" class="empty-state">
+        <div v-if="isNarrow && !canEdit && !calendarDays[0].entries.length" class="empty-state">
           <BookOpen :size="29" aria-hidden="true" />
           <p>{{ roomFilter === null ? 'لا توجد حلقات في هذا اليوم.' : 'لا توجد حلقات مطابقة في هذا اليوم.' }}</p>
         </div>
@@ -530,45 +540,57 @@ function blockStyle(block) {
               <Trash2 :size="15" />
             </button>
             <div class="day-timeline">
-              <div v-for="block in day.blocks" :key="block.session.id" class="session-block"
-                :data-color="normalizeSessionColor(block.session.color)"
-                :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }"
-                :style="blockStyle(block)">
-                <button type="button" class="session-card"
-                  :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`"
-                  @click="openSessionModal(block.session)">
-                  <strong class="session-title">{{ block.session.title }}</strong>
-                  <span v-if="block.height >= 37" class="card-row session-time">
-                    <Clock3 :size="13" />
-                    <span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi
-                        dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
-                  </span>
-                  <span v-if="block.height >= 52" class="card-row">
-                    <GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{
-                      block.session.teacher }}</span>
-                  </span>
-                  <span v-if="block.height >= 100 && block.session.coordinator" class="card-row">
-                    <ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{
-                      block.session.coordinator }}</span>
-                  </span>
-                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row">
-                    <Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}
-                  </span>
-                  <span v-else-if="block.height >= 83 && block.session.room" class="card-row">
-                    <DoorOpen :size="13" /><span>{{ block.session.room }}</span>
-                  </span>
+              <template v-if="canEdit">
+                <button v-for="hour in hours" :key="hour" type="button" class="hour-slot" :disabled="busy"
+                  :aria-label="`إضافة حلقة يوم ${day.label} الساعة ${formatTime(`${hour}:00`)}`" title="إضافة حلقة"
+                  @click="openForm(null, { date: day.key, start: `${hour}:00` })">
+                  <Plus :size="16" aria-hidden="true" />
                 </button>
-                <div v-if="canEdit || roomUrl(block.session.link)" class="card-actions">
-                  <button v-if="canEdit" type="button" class="repeat-action"
-                    :aria-label="`تكرار ${block.session.title}`" title="تكرار الحلقة"
-                    @click="openSessionModal(block.session, 'repeat')">
-                    <Repeat2 :size="15" />
+              </template>
+              <div class="session-track">
+                <div v-for="block in day.blocks" :key="block.session.id" class="session-block"
+                  :data-color="normalizeSessionColor(block.session.color)"
+                  :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }"
+                  :style="blockStyle(block)">
+                  <button type="button" class="session-card"
+                    :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}${sessionEndsNextDay(block.session) ? ' في اليوم التالي' : ''}`"
+                    @click="openSessionModal(block.session)">
+                    <strong class="session-title">
+                      <abbr v-if="sessionEndsNextDay(block.session)" title="ينتهي في اليوم التالي" dir="ltr" aria-hidden="true">+1</abbr>
+                      {{ block.session.title }}
+                    </strong>
+                    <span v-if="block.height >= 37" class="card-row session-time">
+                      <Clock3 :size="13" />
+                      <span class="time-range" dir="rtl"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi
+                          dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
+                    </span>
+                    <span v-if="block.height >= 52" class="card-row">
+                      <GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{
+                        block.session.teacher }}</span>
+                    </span>
+                    <span v-if="block.height >= 100 && block.session.coordinator" class="card-row">
+                      <ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{
+                        block.session.coordinator }}</span>
+                    </span>
+                    <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row">
+                      <Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}
+                    </span>
+                    <span v-else-if="block.height >= 83 && block.session.room" class="card-row">
+                      <DoorOpen :size="13" /><span>{{ block.session.room }}</span>
+                    </span>
                   </button>
-                  <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)"
-                    target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`"
-                    title="فتح رابط الغرفة">
-                    <ArrowUpRight :size="15" />
-                  </a>
+                  <div v-if="canEdit || roomUrl(block.session.link)" class="card-actions">
+                    <button v-if="canEdit" type="button" class="repeat-action"
+                      :aria-label="`تكرار ${block.session.title}`" title="تكرار الحلقة"
+                      @click="openSessionModal(block.session, 'repeat')">
+                      <Repeat2 :size="15" />
+                    </button>
+                    <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)"
+                      target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`"
+                      title="فتح رابط الغرفة">
+                      <ArrowUpRight :size="15" />
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -601,8 +623,9 @@ function blockStyle(block) {
             :data-color="normalizeSessionColor(session.color)" :class="{ 'needs-link': !roomUrl(session.link) }">
             <button type="button" class="agenda-card" @click="openSessionModal(session)">
               <span class="agenda-time">
-                <Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start)
+                <Clock3 :size="16" /><span class="time-range" dir="rtl"><bdi dir="ltr">{{ formatTime(session.start)
                 }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span>
+                <small v-if="sessionEndsNextDay(session)">اليوم التالي</small>
               </span>
               <strong>{{ session.title }}</strong>
               <span class="agenda-detail">
@@ -663,24 +686,34 @@ function blockStyle(block) {
         <label class="full-field">اسم الحلقة<input ref="sessionTitle" v-model="draft.title" required maxlength="100"
             placeholder="مثال: مراجعة سورة الكهف" /></label>
         <div class="full-field date-time-fields">
-          <label class="date-field">التاريخ الميلادي<input v-model="draft.date" type="date" required />
-            <time v-if="draft.date && dateCalendar === hijriCalendar" class="date-secondary" :datetime="draft.date">{{
-              longDate(new Date(`${draft.date}T12:00:00`), hijriCalendar) }}</time>
+          <label class="date-field">تاريخ البدء (ميلادي)<input v-model="draft.date" type="date" required />
+            <time v-if="draft.date" class="date-secondary" :datetime="draft.date">{{
+              longDate(new Date(`${draft.date}T12:00:00`), dateCalendar) }}</time>
           </label>
-          <fieldset v-for="field in timeFields" :key="field.key" class="time-field">
-            <legend>وقت {{ field.label }}</legend>
+          <fieldset class="time-field">
+            <legend>وقت البدء</legend>
             <div class="clock-inputs" dir="ltr">
-              <input v-model="draft[field.key].hour" type="number" :aria-label="`ساعة ${field.label}`" min="1" max="12"
+              <input v-model="draft.start.hour" type="number" aria-label="ساعة البدء" min="1" max="12"
                 required />
               <span aria-hidden="true">:</span>
-              <input v-model="draft[field.key].minute" type="number" :aria-label="`دقائق ${field.label}`" min="0"
+              <input v-model="draft.start.minute" type="number" aria-label="دقائق البدء" min="0"
                 max="59" required />
-              <select v-model="draft[field.key].period" :aria-label="`فترة ${field.label}`">
+              <select v-model="draft.start.period" aria-label="فترة البدء">
                 <option value="am">ص</option>
                 <option value="pm">م</option>
               </select>
             </div>
           </fieldset>
+          <fieldset class="time-field">
+            <legend>مدة الحلقة</legend>
+            <div class="duration-inputs">
+              <label><input v-model="draft.durationHours" type="number" min="0" max="47" required /> ساعة</label>
+              <label><input v-model="draft.durationMinutes" type="number" min="0" max="59" required /> دقيقة</label>
+            </div>
+          </fieldset>
+          <output v-if="draftTiming" class="session-end-preview date-secondary">
+            الانتهاء {{ formatTime(draftTiming.end) }}{{ draftTiming.endsNextDay ? ' في اليوم التالي' : '' }}
+          </output>
         </div>
         <label>المعلّمة<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّمة" /></label>
         <label>المشرفة<input v-model="draft.coordinator" maxlength="100" placeholder="اسم المشرفة (اختياري)" /></label>
@@ -727,7 +760,7 @@ function blockStyle(block) {
         <dl class="session-details">
           <div>
             <dt>
-              <CalendarDays :size="17" /> التاريخ
+              <CalendarDays :size="17" /> تاريخ البدء
             </dt>
             <dd class="date-pair">
               <time :datetime="selected.date">{{ longDate(selectedDate, dateCalendar) }}</time>
@@ -739,8 +772,11 @@ function blockStyle(block) {
             <dt>
               <Clock3 :size="17" /> الوقت
             </dt>
-            <dd><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi
-                  dir="ltr">{{ formatTime(selected.end) }}</bdi></span></dd>
+            <dd>
+              <span class="time-range" dir="rtl"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi
+                  dir="ltr">{{ formatTime(selected.end) }}</bdi></span>
+              <span v-if="sessionEndsNextDay(selected)" class="date-secondary">ينتهي في اليوم التالي</span>
+            </dd>
           </div>
           <div>
             <dt>
