@@ -1,12 +1,12 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
+  ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Clock3, Columns3,
   Copy, DoorOpen, GraduationCap, Link2, List, MessageCircle, Pencil, Plus, RefreshCw, Repeat2, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
 import quranStudyHero from './assets/quran-study-hero.jpg'
 import {
-  addDays, compareSessionTimes, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hijriCalendar,
+  addDays, compareSessionTimes, copySessionToDate, dateKey, dayNames, dayOfMonth, formatTime, hasAssignedTeacher, hijriCalendar,
   hourHeight, layoutDay, longDate, minutes, minutesPerDay, normalizeSessionColor, roomUrl, sessionColors,
   sessionEndFromDuration, sessionEndMinutes, sessionEndsNextDay, sessionSeriesId, toClockTime, toStoredTime, weekLabel, weekStart,
 } from './calendar.js'
@@ -19,6 +19,7 @@ import { formatWhatsAppDay } from './whatsapp.js'
 
 const viewerModals = ['details', 'sign-in', 'share-day']
 const repeatIntervals = [{ days: 1, label: 'اليوم التالي' }, { days: 7, label: 'الأسبوع التالي' }]
+const pendingTeacherLabel = 'المعلّمة غير محدّدة'
 const today = ref(new Date())
 const firstDay = ref(weekStart(today.value))
 const dateCalendar = ref('gregory')
@@ -116,6 +117,7 @@ const daySessionCounts = computed(() => {
   return counts
 })
 const deleteDayCount = computed(() => daySessionCounts.value.get(dayToDelete.value?.key) ?? 0)
+const shareableDays = computed(() => new Set(weeklySessions.value.filter(hasAssignedTeacher).map(session => session.date)))
 const whatsAppMessage = computed(() => dayToShare.value ? formatWhatsAppDay(dayToShare.value, weeklySessions.value) : '')
 const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
@@ -193,6 +195,7 @@ function openForm(session = null, { date, start = '09:00' } = {}) {
     teacher: '', coordinator: '', link: '',
     ...session,
     id: session?.id ?? globalThis.crypto?.randomUUID?.() ?? String(Date.now()),
+    teacherPending: Boolean(session && !hasAssignedTeacher(session)),
     room: session ? session.room || '' : roomFilter.value ?? '',
     color: normalizeSessionColor(session?.color),
     start: toClockTime(session?.start ?? start),
@@ -213,8 +216,12 @@ function openDeleteDay(day) {
   openModal('delete-day')
 }
 
+function canShareDay(day) {
+  return Boolean(user.value && shareableDays.value.has(day.key))
+}
+
 function openShareDay(day) {
-  if (!user.value) return
+  if (!canShareDay(day)) return
   dayToShare.value = day
   copyStatus.value = ''
   openModal('share-day')
@@ -222,7 +229,7 @@ function openShareDay(day) {
 
 async function copyWhatsAppMessage() {
   const field = messageField.value
-  if (!user.value || !field) return
+  if (!user.value || !field || !whatsAppMessage.value) return
 
   let status = 'تم نسخ الرسالة.'
   try {
@@ -257,12 +264,14 @@ async function saveSession() {
   const session = {
     id: entry.id,
     date: entry.date, ...draftTiming.value,
-    title: entry.title.trim(), teacher: entry.teacher.trim(), coordinator: (entry.coordinator || '').trim(),
+    title: entry.title.trim(), teacher: entry.teacherPending ? '' : (entry.teacher || '').trim(),
+    coordinator: (entry.coordinator || '').trim(),
     room: entry.room || '', link: roomUrl(link),
     color: normalizeSessionColor(entry.color),
   }
 
-  if (!session.title || !session.teacher) formError.value = 'أدخلي اسم الحلقة واسم المعلّمة.'
+  if (!session.title) formError.value = 'أدخلي اسم الحلقة.'
+  else if (!entry.teacherPending && !session.teacher) formError.value = 'أدخلي اسم المعلّمة أو اختاري أنها غير محدّدة.'
   else if (!draftTiming.value) formError.value = 'أدخلي مدة أكبر من صفر تنتهي في يوم البدء أو اليوم التالي.'
   else if (session.room && !roomOptions.value.includes(session.room)) formError.value = 'اختاري غرفة من القائمة.'
   else if (!link) formError.value = 'أدخلي رابط الغرفة.'
@@ -502,13 +511,13 @@ function blockStyle(block) {
           </button>
         </div>
         <div
-          v-if="isNarrow && daySessionCounts.get(activeDate.key) && (canEdit || (user && calendarDays[0].entries.length))"
+          v-if="isNarrow && ((canEdit && daySessionCounts.get(activeDate.key)) || canShareDay(activeDate))"
           class="day-actions">
           <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
             :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
             <Trash2 :size="15" /> حذف حلقات هذا اليوم
           </button>
-          <button v-if="user && calendarDays[0].entries.length" type="button" class="button secondary share-day-button"
+          <button v-if="canShareDay(activeDate)" type="button" class="button secondary share-day-button"
             @click="openShareDay(activeDate)">
             <MessageCircle :size="16" /> رسالة واتساب
           </button>
@@ -530,7 +539,7 @@ function blockStyle(block) {
               <span class="day-name">{{ day.name }}</span>
               <span class="day-number">{{ day.number }}</span>
             </h3>
-            <button v-if="!isNarrow && user && day.entries.length" type="button" class="day-share"
+            <button v-if="!isNarrow && canShareDay(day)" type="button" class="day-share"
               :aria-label="`رسالة واتساب ليوم ${day.label}`" title="رسالة واتساب" @click="openShareDay(day)">
               <MessageCircle :size="16" />
             </button>
@@ -550,12 +559,14 @@ function blockStyle(block) {
               <div class="session-track">
                 <div v-for="block in day.blocks" :key="block.session.id" class="session-block"
                   :data-color="normalizeSessionColor(block.session.color)"
-                  :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }"
+                  :class="{ 'needs-link': !roomUrl(block.session.link), 'teacher-pending': !hasAssignedTeacher(block.session), compact: block.height < 37, short: block.height < 65 }"
                   :style="blockStyle(block)">
                   <button type="button" class="session-card"
-                    :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}${sessionEndsNextDay(block.session) ? ' في اليوم التالي' : ''}`"
+                    :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}${sessionEndsNextDay(block.session) ? ' في اليوم التالي' : ''}${hasAssignedTeacher(block.session) ? '' : `، ${pendingTeacherLabel}`}`"
                     @click="openSessionModal(block.session)">
                     <strong class="session-title">
+                      <CircleAlert v-if="block.height < 52 && !hasAssignedTeacher(block.session)" :size="12"
+                        class="teacher-status-icon" aria-hidden="true" />
                       <abbr v-if="sessionEndsNextDay(block.session)" title="ينتهي في اليوم التالي" dir="ltr" aria-hidden="true">+1</abbr>
                       {{ block.session.title }}
                     </strong>
@@ -564,7 +575,10 @@ function blockStyle(block) {
                       <span class="time-range" dir="rtl"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi
                           dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
                     </span>
-                    <span v-if="block.height >= 52" class="card-row">
+                    <span v-if="block.height >= 52 && !hasAssignedTeacher(block.session)" class="card-row teacher-status">
+                      <CircleAlert :size="14" aria-hidden="true" /><span :title="pendingTeacherLabel">{{ pendingTeacherLabel }}</span>
+                    </span>
+                    <span v-else-if="block.height >= 52" class="card-row">
                       <GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{
                         block.session.teacher }}</span>
                     </span>
@@ -609,18 +623,19 @@ function blockStyle(block) {
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
           <div class="agenda-day-heading">
             <h3>{{ day.label }}</h3>
-            <div v-if="canEdit || user" class="agenda-day-actions">
+            <div v-if="canEdit || canShareDay(day)" class="agenda-day-actions">
               <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
                 :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)">
                 <Trash2 :size="15" /> حذف حلقات هذا اليوم
               </button>
-              <button v-if="user" type="button" class="button secondary share-day-button" @click="openShareDay(day)">
+              <button v-if="canShareDay(day)" type="button" class="button secondary share-day-button" @click="openShareDay(day)">
                 <MessageCircle :size="16" /> رسالة واتساب
               </button>
             </div>
           </div>
           <div v-for="session in day.entries" :key="session.id" class="agenda-row"
-            :data-color="normalizeSessionColor(session.color)" :class="{ 'needs-link': !roomUrl(session.link) }">
+            :data-color="normalizeSessionColor(session.color)"
+            :class="{ 'needs-link': !roomUrl(session.link), 'teacher-pending': !hasAssignedTeacher(session) }">
             <button type="button" class="agenda-card" @click="openSessionModal(session)">
               <span class="agenda-time">
                 <Clock3 :size="16" /><span class="time-range" dir="rtl"><bdi dir="ltr">{{ formatTime(session.start)
@@ -628,7 +643,10 @@ function blockStyle(block) {
                 <small v-if="sessionEndsNextDay(session)">اليوم التالي</small>
               </span>
               <strong>{{ session.title }}</strong>
-              <span class="agenda-detail">
+              <span v-if="!hasAssignedTeacher(session)" class="agenda-detail teacher-status">
+                <CircleAlert :size="17" aria-hidden="true" /> {{ pendingTeacherLabel }}
+              </span>
+              <span v-else class="agenda-detail">
                 <GraduationCap :size="17" /> {{ session.teacher }}
               </span>
               <span v-if="session.coordinator" class="agenda-detail">
@@ -715,7 +733,15 @@ function blockStyle(block) {
             الانتهاء {{ formatTime(draftTiming.end) }}{{ draftTiming.endsNextDay ? ' في اليوم التالي' : '' }}
           </output>
         </div>
-        <label>المعلّمة<input v-model="draft.teacher" required maxlength="100" placeholder="اسم المعلّمة" /></label>
+        <div class="teacher-field">
+          <label>المعلّمة
+            <input v-model="draft.teacher" :required="!draft.teacherPending" :disabled="draft.teacherPending"
+              maxlength="100" placeholder="اسم المعلّمة" />
+          </label>
+          <label class="teacher-pending-option">
+            <input v-model="draft.teacherPending" type="checkbox" /> {{ pendingTeacherLabel }}
+          </label>
+        </div>
         <label>المشرفة<input v-model="draft.coordinator" maxlength="100" placeholder="اسم المشرفة (اختياري)" /></label>
         <label>الغرفة
           <span class="select-field">
@@ -782,7 +808,8 @@ function blockStyle(block) {
             <dt>
               <GraduationCap :size="18" /> المعلّمة
             </dt>
-            <dd>{{ selected.teacher }}</dd>
+            <dd v-if="!hasAssignedTeacher(selected)" class="teacher-status">{{ pendingTeacherLabel }}</dd>
+            <dd v-else>{{ selected.teacher }}</dd>
           </div>
           <div v-if="selected.coordinator">
             <dt>
@@ -884,7 +911,7 @@ function blockStyle(block) {
           </div>
           <p v-if="user && copyStatus" class="share-copy-status" role="status">{{ copyStatus }}</p>
         </template>
-        <p v-else>لا توجد حلقات في هذا اليوم.</p>
+        <p v-else>لا توجد حلقات بمعلّمات محدّدات للمشاركة في هذا اليوم.</p>
       </template>
 
       <template v-else-if="modal === 'delete-day' && dayToDelete">

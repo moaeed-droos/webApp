@@ -47,6 +47,10 @@ export function normalizeSessionColor(value) {
   return sessionColors.some(color => color.value === value) ? value : sessionColors[0].value
 }
 
+export function hasAssignedTeacher(session) {
+  return Boolean(session.teacher?.trim())
+}
+
 export function sessionSeriesId(id) {
   return id.replace(/^repeat:\d{4}-\d{2}-\d{2}:/, '')
 }

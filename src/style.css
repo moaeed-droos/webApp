@@ -536,6 +536,14 @@ h1, h2, h3, p { margin: 0; }
   background: var(--type-bg);
   color: var(--type-text);
 }
+.session-block.teacher-pending .session-card, .agenda-row.teacher-pending {
+  border-color: #ad782e;
+  border-style: dashed;
+  border-inline-start-style: solid;
+}
+.teacher-status, .teacher-status svg, .teacher-status-icon { color: #754b1f; }
+.teacher-status { font-weight: 600; }
+.teacher-status-icon { vertical-align: middle; margin-inline-end: 2px; }
 .agenda-card {
   display: grid;
   grid-template-columns: minmax(132px, .65fr) minmax(130px, 1.2fr) repeat(3, minmax(72px, 1fr));
@@ -600,6 +608,25 @@ h1, h2, h3, p { margin: 0; }
   font-weight: 400;
 }
 .session-form input::placeholder, .room-form input::placeholder { color: #797077; }
+.teacher-field + label { align-self: start; }
+.teacher-field input:disabled { background: #f5f0ec; color: var(--muted); }
+.session-form .teacher-pending-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: #754b1f;
+  font-size: .82rem;
+  cursor: pointer;
+}
+.session-form .teacher-pending-option input {
+  flex: none;
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .session-form .select-field > select { padding-inline-end: 30px; }
 .session-form .color-field > select { padding-inline-start: 34px; }
 .color-swatch {

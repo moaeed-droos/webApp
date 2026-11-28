@@ -1,4 +1,4 @@
-import { compareSessionTimes, dateLabel, hijriCalendar, roomUrl, sessionEndsNextDay, toClockTime } from './calendar.js'
+import { compareSessionTimes, dateLabel, hasAssignedTeacher, hijriCalendar, roomUrl, sessionEndsNextDay, toClockTime } from './calendar.js'
 
 const academy = 'أكاديمية إلى الهدى ائتنا العالمية'
 const verse = 'وَلَقَدْ يَسَّرْنَا الْقُرْآنَ لِلذِّكْرِ فَهَلْ مِنْ مُدَّكِرٍ'
@@ -32,7 +32,7 @@ function formatSession(session, link) {
   return [
     `▫️ ${bold(session.title)}`,
     `⏰ من ${formatMessageTime(session.start)} إلى ${formatMessageTime(session.end)}${nextDay}`,
-    teacher && `🌸 المعلّمة · ${teacher}`,
+    `🌸 المعلّمة · ${teacher}`,
     coordinator && `🌷 المشرفة · ${coordinator}`,
     link && `🔗 ${link}`,
   ].filter(Boolean).join('\n')
@@ -47,7 +47,7 @@ function formatRoom(name, sessions) {
 }
 
 export function formatWhatsAppDay(day, schedule) {
-  const sessions = schedule.filter(session => session.date === day.key)
+  const sessions = schedule.filter(session => session.date === day.key && hasAssignedTeacher(session))
     .sort(compareSessionTimes)
   if (!sessions.length) return ''
 
