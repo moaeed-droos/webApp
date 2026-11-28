@@ -1,7 +1,9 @@
-import { dateLabel, formatTime, hijriCalendar, roomUrl } from './calendar.js'
+import { dateLabel, hijriCalendar, roomUrl, toClockTime } from './calendar.js'
 
 const academy = 'أكاديمية إلى الهدى ائتنا العالمية'
 const verse = 'وَلَقَدْ يَسَّرْنَا الْقُرْآنَ لِلذِّكْرِ فَهَلْ مِنْ مُدَّكِرٍ'
+const sessionDivider = '\n\n──────────\n\n'
+const roomDivider = '\n\n◆━━━━━━━━━━◆\n\n'
 
 function oneLine(value) {
   return (value || '').replace(/\s+/g, ' ').trim()
@@ -11,14 +13,26 @@ function bold(value) {
   return `*${oneLine(value).replace(/\*/g, '')}*`
 }
 
+function formatMessageTime(time) {
+  const { hour, minute } = toClockTime(time)
+  const hourOfDay = Number(time.split(':')[0]) % 24
+  const clock = `${hour}:${minute}`
+  if (hourOfDay === 0 && minute === '00') return `${clock} منتصف الليل`
+  if (hourOfDay < 6) return `${clock} فجرًا`
+  if (hourOfDay < 12) return `${clock} صباحًا`
+  if (hourOfDay < 14) return `${clock} ظهرًا`
+  if (hourOfDay < 17) return `${clock} عصرًا`
+  return `${clock} مساءً`
+}
+
 function formatSession(session, link) {
   const teacher = oneLine(session.teacher)
   const coordinator = oneLine(session.coordinator)
   return [
     `▫️ ${bold(session.title)}`,
-    `⏰ من ${formatTime(session.start)} إلى ${formatTime(session.end)}`,
-    teacher && `المعلّمة · ${teacher}`,
-    coordinator && `المشرفة · ${coordinator}`,
+    `⏰ من ${formatMessageTime(session.start)} إلى ${formatMessageTime(session.end)}`,
+    teacher && `🌸 المعلّمة · ${teacher}`,
+    coordinator && `🌷 المشرفة · ${coordinator}`,
     link && `🔗 ${link}`,
   ].filter(Boolean).join('\n')
 }
@@ -27,7 +41,8 @@ function formatRoom(name, sessions) {
   const links = sessions.map(session => roomUrl(session.link))
   const sharedLink = links.every(link => link === links[0]) ? links[0] : ''
   const header = [`🕌 ${bold(name || 'حلقات بدون غرفة محددة')}`, sharedLink && `🔗 ${sharedLink}`].filter(Boolean).join('\n')
-  return [header, ...sessions.map((session, index) => formatSession(session, sharedLink ? '' : links[index]))].join('\n\n')
+  const sessionList = sessions.map((session, index) => formatSession(session, sharedLink ? '' : links[index])).join(sessionDivider)
+  return `${header}\n\n${sessionList}`
 }
 
 export function formatWhatsAppDay(day, schedule) {
@@ -49,9 +64,10 @@ export function formatWhatsAppDay(day, schedule) {
     '',
     `🌸 ${bold(academy)}`,
     bold('جدول حلقات القرآن الكريم'),
-    `🗓️ ${bold(day.name)} · ${dateLabel(day.date)}`,
-    dateLabel(day.date, hijriCalendar),
+    `🗓️ ${bold(day.name)} · ${dateLabel(day.date, hijriCalendar)}`,
+    dateLabel(day.date),
   ].join('\n')
 
-  return [header, ...names.map(name => formatRoom(name, rooms.get(name))), '🌷 بارك الله فيكنّ وفي أوقاتكنّ.'].join('\n\n')
+  const roomList = names.map(name => formatRoom(name, rooms.get(name))).join(roomDivider)
+  return [header, roomList, '🌷 بارك الله فيكنّ وفي أوقاتكنّ.'].join('\n\n')
 }

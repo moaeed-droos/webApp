@@ -108,7 +108,7 @@ const daySessionCounts = computed(() => {
   return counts
 })
 const deleteDayCount = computed(() => daySessionCounts.value.get(dayToDelete.value?.key) ?? 0)
-const whatsAppMessage = computed(() => dayToShare.value ? formatWhatsAppDay(dayToShare.value, sessions.value) : '')
+const whatsAppMessage = computed(() => dayToShare.value ? formatWhatsAppDay(dayToShare.value, weeklySessions.value) : '')
 const hasExamples = computed(() => sessions.value.some(session => session.demo))
 const summary = computed(() => {
   const count = weeklySessions.value.length
@@ -460,11 +460,11 @@ function blockStyle(block) {
             <strong>{{ day.number }}</strong>
           </button>
         </div>
-        <div v-if="isNarrow && (canEdit || user) && daySessionCounts.get(activeDate.key)" class="day-actions">
+        <div v-if="isNarrow && daySessionCounts.get(activeDate.key) && (canEdit || (user && calendarDays[0].entries.length))" class="day-actions">
           <button v-if="canEdit" type="button" class="button danger" :disabled="busy" :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
             <Trash2 :size="15" /> حذف حلقات هذا اليوم
           </button>
-          <button v-if="user" type="button" class="button secondary share-day-button" @click="openShareDay(activeDate)">
+          <button v-if="user && calendarDays[0].entries.length" type="button" class="button secondary share-day-button" @click="openShareDay(activeDate)">
             <MessageCircle :size="16" /> رسالة واتساب
           </button>
         </div>
@@ -482,7 +482,7 @@ function blockStyle(block) {
               <span class="day-name">{{ day.name }}</span>
               <span class="day-number">{{ day.number }}</span>
             </h3>
-            <button v-if="!isNarrow && user && daySessionCounts.get(day.key)" type="button" class="day-share"
+            <button v-if="!isNarrow && user && day.entries.length" type="button" class="day-share"
               :aria-label="`رسالة واتساب ليوم ${day.label}`" title="رسالة واتساب" @click="openShareDay(day)">
               <MessageCircle :size="16" />
             </button>
