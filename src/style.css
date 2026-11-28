@@ -58,19 +58,16 @@ h1, h2, h3, p { margin: 0; }
   gap: 12px;
 }
 
-.brand, .header-tools, .header-date, .account-actions, .toolbar-date, .toolbar-actions, .heading-actions {
+.brand, .header-tools, .header-date, .account-actions, .toolbar-date, .heading-actions {
   display: flex;
   align-items: center;
 }
 
 .brand { gap: 11px; }
-.brand-mark, .toolbar-icon {
+.brand-mark {
   display: grid;
   flex: none;
   place-items: center;
-  border-radius: 11px;
-}
-.brand-mark {
   width: 44px;
   height: 44px;
   border: 1px solid #c39d89;
@@ -148,6 +145,8 @@ h1, h2, h3, p { margin: 0; }
   color: #3c2736;
 }
 .page-heading .primary:hover { background: #ffe3bb; }
+.page-heading .secondary { border-color: #bd96a4; background: #fff4f016; color: #fff6f3; }
+.page-heading .secondary:hover { background: #fff4f02b; }
 .page-heading button:focus-visible { outline-color: var(--gold); }
 .secondary { color: #45393f; background: #fff; border-color: var(--line); }
 .secondary:hover { background: #f6f0ee; }
@@ -176,43 +175,51 @@ h1, h2, h3, p { margin: 0; }
   overflow: hidden;
 }
 .toolbar {
-  min-height: 75px;
-  padding: 13px 23px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
   border-block-end: 1px solid var(--line);
   background: var(--paper);
 }
-.toolbar-date { gap: 10px; min-width: 0; }
+.toolbar-week, .toolbar-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 20px;
+}
+.toolbar-week { flex-wrap: wrap; padding-block: 14px; }
+.toolbar-controls {
+  padding-block: 9px;
+  border-block-start: 1px solid var(--grid-line);
+  background: #fcf8f5;
+}
+.toolbar-date { gap: clamp(10px, 2vw, 20px); min-width: 0; }
 .week-period { min-width: 0; overflow-wrap: anywhere; }
 .toolbar-date h2 { font-size: 1.17rem; line-height: 1.35; font-weight: 600; }
 .date-secondary { display: block; color: var(--muted); font-size: .83rem; font-weight: 400; }
 .toolbar-date .date-secondary { margin-block-start: 3px; }
-.toolbar-icon { width: 39px; height: 39px; border: 1px solid #efe0de; background: #f8edf2; color: var(--accent); }
-.toolbar-actions { flex-wrap: wrap; gap: 13px; max-width: 100%; }
 .week-navigation, .view-switch { display: flex; align-items: center; flex: none; }
-.week-navigation { gap: 5px; }
-.icon-button, .today-button, .view-switch button {
+.week-navigation { gap: 6px; }
+.icon-button, .week-navigation button, .view-switch button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: white;
   color: #51464b;
 }
 .icon-button { width: 34px; height: 34px; padding: 0; }
-.today-button { min-height: 34px; padding: 3px 12px; font-size: .875rem; font-weight: 600; }
-.icon-button:hover, .today-button:hover { background: #f9f3f5; color: var(--accent); }
-.refresh-schedule { flex: none; color: var(--accent); }
-.view-switch { gap: 2px; padding: 3px; border-radius: 8px; background: #f4f0ed; }
+.week-navigation button { gap: 5px; min-height: 40px; padding: 4px 11px; font-size: .875rem; font-weight: 600; }
+.icon-button:hover, .week-navigation button:hover { border-color: #d9bccb; background: #f9f0f4; color: var(--accent); }
+.week-navigation .today-button { border-color: #e9d4df; background: #f8edf2; color: var(--accent); }
+.week-navigation .today-button:hover { background: #f1dfe9; }
+.refresh-schedule { flex: none; border-color: #b58e9c; background: #fff4f016; color: var(--gold); }
+.refresh-schedule:hover { border-color: #d8adb8; background: #fff4f02b; color: var(--gold); }
+.refresh-schedule:focus-visible { outline-color: var(--gold); }
+.view-switch { gap: 2px; padding: 3px; border: 1px solid #e9dbe3; border-radius: 11px; background: #f4edf1; }
 .view-switch button {
   gap: 6px;
-  min-height: 30px;
-  padding: 2px 9px;
+  min-height: 32px;
+  padding: 2px 10px;
   border-color: transparent;
   background: transparent;
   color: #6c6065;
@@ -220,13 +227,12 @@ h1, h2, h3, p { margin: 0; }
   font-weight: 500;
 }
 .view-switch button:hover { color: var(--accent); }
-.view-switch button[aria-pressed='true'] { background: white; color: var(--accent); box-shadow: 0 1px 3px #3c2a2418; font-weight: 600; }
-.calendar-switch { background: #f4ebe4; }
+.view-switch button[aria-pressed='true'] { background: var(--accent); color: white; font-weight: 600; }
+.calendar-switch { border-color: #ecdfd2; background: #f7efe6; }
+.calendar-switch button { min-width: 32px; padding-inline: 5px; }
 
 .select-field { display: block; position: relative; min-width: 0; }
-.room-tools { display: flex; align-items: center; gap: 6px; max-width: 100%; }
-.room-filter { width: 9.5rem; }
-.manage-rooms { min-height: 36px; padding: 4px 9px; font-size: .875rem; }
+.room-filter { flex: 1 1 0; max-width: 17rem; }
 .select-field > select {
   appearance: none;
   width: 100%;
@@ -248,6 +254,17 @@ h1, h2, h3, p { margin: 0; }
   color: var(--muted);
   pointer-events: none;
 }
+.room-filter > select {
+  min-height: 40px;
+  padding-inline-start: 36px;
+  border-color: #e0cfd8;
+  border-radius: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.room-filter > select:hover, .room-filter.is-filtered > select { border-color: #b88ca2; }
+.room-filter.is-filtered > select { background: #fbf2f7; color: var(--accent); }
+.room-filter > .room-filter-icon { inset-inline: 11px auto; color: var(--accent); }
 
 .week-grid {
   display: grid;
@@ -687,7 +704,9 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 900px), (pointer: coarse) {
   .icon-button { width: 44px; height: 44px; }
-  .today-button, .view-switch button, .room-filter select, .manage-rooms, .room-list .button { min-height: 44px; }
+  .week-navigation button, .view-switch button, .manage-rooms, .room-list .button { min-height: 44px; }
+  .calendar-switch button { min-width: 44px; }
+  .room-filter > select { min-height: 52px; }
   .agenda-row { --action-size: 44px; --action-inset: 6px; }
   .day-actions .button, .agenda-day-heading .button, .repeat-week-controls > .button { min-height: 44px; }
 }
@@ -727,10 +746,11 @@ h1, h2, h3, p { margin: 0; }
   .page-heading p { font-size: .85rem; }
   .page-heading .primary { padding-inline: 11px; font-size: .85rem; }
   .page-heading .primary svg { width: 17px; }
-  .toolbar { padding: 10px; row-gap: 10px; }
+  .toolbar-week, .toolbar-controls { padding-inline: 12px; }
+  .toolbar-week { padding-block: 11px; }
   .toolbar-date h2 { font-size: 1.05rem; }
-  .toolbar-icon { width: 33px; height: 33px; }
-  .toolbar-actions { flex: 1 1 auto; justify-content: space-between; gap: 6px; }
+  .week-navigation .week-step { min-width: 44px; padding-inline: 0; }
+  .week-step span { display: none; }
   .agenda { padding: 2px 10px 12px; }
   .agenda-day { padding-block-start: 11px; }
   .agenda-card { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; }
@@ -743,12 +763,12 @@ h1, h2, h3, p { margin: 0; }
   .hero-art::after { background: linear-gradient(to left, #3d283e, #3d283ea6 47%, #3d283e00 92%); }
   .hero-copy { max-inline-size: 100%; }
   .header-date { display: none; }
+  .header-tools { gap: 6px; }
   .account-button { min-height: 44px; padding-inline: 10px; }
-  .toolbar-date { flex-basis: 100%; }
-  .refresh-schedule { margin-inline-start: auto; }
-  .room-tools { flex: 1 1 9rem; }
-  .room-tools:has(.manage-rooms) { flex-basis: 100%; }
-  .room-filter { width: auto; flex: 1; }
+  .toolbar-week { gap: 8px; }
+  .toolbar-date { width: 100%; justify-content: space-between; }
+  .week-navigation { flex: 1 1 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .toolbar-controls { gap: 8px; }
   .account-form .button { justify-self: stretch; }
   .account-form :is(input, .button) { min-height: 44px; }
   .agenda-actions { inset-block-start: 7px; }
@@ -770,8 +790,7 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 400px) {
   .viewer-status { display: none; }
-  .view-switch button { min-width: 48px; }
-  .view-switch button svg { display: none; }
-  .today-button { padding-inline: 9px; }
+  .toolbar-controls .view-switch button { min-width: 48px; padding-inline: 6px; }
+  .toolbar-controls .view-switch button svg { display: none; }
   .agenda-card, .session-form { grid-template-columns: minmax(0, 1fr); }
 }

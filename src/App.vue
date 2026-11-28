@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  ArrowUpRight, BookOpen, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
+  ArrowUpRight, BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Columns3,
   Copy, DoorOpen, GraduationCap, Link2, List, MessageCircle, Pencil, Plus, RefreshCw, Repeat2, ShieldCheck, Trash2, UserRound, X,
 } from 'lucide-vue-next'
 import quranStudyHero from './assets/quran-study-hero.jpg'
@@ -259,9 +259,11 @@ async function saveSession() {
   else if (!session.link) formError.value = 'أدخلي رابطًا صالحًا يبدأ بـ https:// أو http://.'
   else {
     const saved = await applyChange(
-      state => ({ ...state, sessions: editing
-        ? state.sessions.map(item => item.id === session.id ? session : item)
-        : [...state.sessions, session] }),
+      state => ({
+        ...state, sessions: editing
+          ? state.sessions.map(item => item.id === session.id ? session : item)
+          : [...state.sessions, session]
+      }),
       state => writeSession(session, state.roomIds.get(session.room) ?? null, { updating: editing }),
     )
     if (!saved) return
@@ -355,18 +357,32 @@ function blockStyle(block) {
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
-        <span class="brand-mark"><BookOpen :size="24" :stroke-width="1.6" aria-hidden="true" /></span>
+        <span class="brand-mark">
+          <BookOpen :size="24" :stroke-width="1.6" aria-hidden="true" />
+        </span>
         <div class="brand-text">
           <span class="brand-name">موعد</span>
           <span class="brand-caption">للطالبات والمعلّمات</span>
         </div>
       </div>
       <div class="header-tools">
-        <div class="header-date"><CalendarDays :size="16" aria-hidden="true" /> <time :datetime="todayKey">{{ longDate(today, dateCalendar) }}</time></div>
+        <div class="header-date">
+          <CalendarDays :size="16" aria-hidden="true" /> <time :datetime="todayKey">{{ longDate(today, dateCalendar)
+          }}</time>
+        </div>
+        <button v-if="cloudConfigured && ready" type="button" class="icon-button refresh-schedule" :disabled="busy"
+          aria-label="تحديث الجدول" title="تحديث الجدول" @click="refresh">
+          <RefreshCw :size="17" aria-hidden="true" />
+        </button>
         <div v-if="cloudConfigured && !configurationError" class="account-actions">
           <span v-if="user && ready && !canEdit" class="viewer-status">عرض فقط</span>
-          <button v-if="user" type="button" class="button account-button" :disabled="saving || authBusy" @click="signOut"><UserRound :size="17" /> تسجيل الخروج</button>
-          <button v-else type="button" class="button account-button" @click="openModal('sign-in')"><UserRound :size="17" /> تسجيل الدخول</button>
+          <button v-if="user" type="button" class="button account-button" :disabled="saving || authBusy"
+            @click="signOut">
+            <UserRound :size="17" /> تسجيل الخروج
+          </button>
+          <button v-else type="button" class="button account-button" @click="openModal('sign-in')">
+            <UserRound :size="17" /> تسجيل الدخول
+          </button>
         </div>
       </div>
     </div>
@@ -375,7 +391,8 @@ function blockStyle(block) {
   <main v-if="cloudConfigured && !ready" class="workspace">
     <section class="account-panel" aria-labelledby="account-title">
       <h1 id="account-title">الجدول المشترك</h1>
-      <p v-if="configurationError" class="form-error" role="alert">أكمل إعداد عنوان المشروع والمفتاح القابل للنشر في Supabase.</p>
+      <p v-if="configurationError" class="form-error" role="alert">أكمل إعداد عنوان المشروع والمفتاح القابل للنشر في
+        Supabase.</p>
       <p v-else-if="!loadError" role="status">جارٍ تحميل الجدول…</p>
       <template v-else>
         <p class="form-error" role="alert">{{ loadError }}</p>
@@ -396,8 +413,14 @@ function blockStyle(block) {
         <h1>جدول حلقات القرآن</h1>
         <p aria-live="polite">{{ summary }}</p>
         <div v-if="canEdit" class="heading-actions">
-          <button class="button primary" type="button" :disabled="busy" @click="openForm()"><Plus :size="20" /> إضافة حلقة</button>
-          <button v-if="canImport" type="button" class="button secondary" :disabled="busy" @click="openModal('import')">استيراد الجدول المحلي</button>
+          <button class="button primary" type="button" :disabled="busy" @click="openForm()">
+            <Plus :size="20" /> إضافة حلقة
+          </button>
+          <button type="button" class="button secondary manage-rooms" @click="openModal('rooms')">
+            <DoorOpen :size="16" /> إدارة الغرف
+          </button>
+          <button v-if="canImport" type="button" class="button secondary" :disabled="busy"
+            @click="openModal('import')">استيراد الجدول المحلي</button>
         </div>
       </div>
     </div>
@@ -407,38 +430,48 @@ function blockStyle(block) {
 
     <section class="calendar-panel" aria-label="جدول حلقات القرآن">
       <div class="toolbar">
-        <div class="toolbar-date">
-          <span class="toolbar-icon"><CalendarRange :size="21" :stroke-width="1.8" aria-hidden="true" /></span>
-          <div class="week-period" aria-live="polite">
-            <h2>{{ dateRanges[0] }}</h2>
-            <p class="date-secondary">{{ dateRanges[1] }}</p>
+        <div class="toolbar-week">
+          <div class="toolbar-date">
+            <div class="week-period" aria-live="polite">
+              <h2>{{ dateRanges[0] }}</h2>
+              <p class="date-secondary">{{ dateRanges[1] }}</p>
+            </div>
+            <div class="view-switch calendar-switch" role="group" aria-label="التقويم">
+              <button type="button" aria-label="ميلادي" :aria-pressed="dateCalendar === 'gregory'"
+                @click="dateCalendar = 'gregory'">م</button>
+              <button type="button" aria-label="هجري" :aria-pressed="dateCalendar === hijriCalendar"
+                @click="dateCalendar = hijriCalendar">ه</button>
+            </div>
           </div>
-          <button v-if="cloudConfigured" type="button" class="icon-button refresh-schedule" :disabled="busy" aria-label="تحديث الجدول" title="تحديث الجدول" @click="refresh"><RefreshCw :size="17" aria-hidden="true" /></button>
-        </div>
-        <div class="toolbar-actions">
           <div class="week-navigation" role="group" aria-label="التنقل بين الأسابيع">
-            <button type="button" class="icon-button" aria-label="الأسبوع السابق" title="الأسبوع السابق" @click="firstDay = addDays(firstDay, -7)"><ChevronRight :size="18" /></button>
-            <button type="button" class="today-button" @click="goToToday">اليوم</button>
-            <button type="button" class="icon-button" aria-label="الأسبوع التالي" title="الأسبوع التالي" @click="firstDay = addDays(firstDay, 7)"><ChevronLeft :size="18" /></button>
+            <button type="button" class="week-step" aria-label="الأسبوع السابق" title="الأسبوع السابق"
+              @click="firstDay = addDays(firstDay, -7)">
+              <ChevronRight :size="18" aria-hidden="true" /> <span>الأسبوع السابق</span>
+            </button>
+            <button type="button" class="today-button" @click="goToToday">الأسبوع الحالي</button>
+            <button type="button" class="week-step" aria-label="الأسبوع التالي" title="الأسبوع التالي"
+              @click="firstDay = addDays(firstDay, 7)">
+              <span>الأسبوع التالي</span> <ChevronLeft :size="18" aria-hidden="true" />
+            </button>
           </div>
+        </div>
+        <div class="toolbar-controls">
+          <span class="select-field room-filter" :class="{ 'is-filtered': roomFilter !== null }">
+            <DoorOpen :size="17" class="room-filter-icon" aria-hidden="true" />
+            <select v-model="roomFilter" aria-label="تصفية حسب الغرفة">
+              <option :value="null">كل الغرف</option>
+              <option v-for="room in roomOptions" :key="room" :value="room">{{ room }}</option>
+              <option value="">بدون غرفة</option>
+            </select>
+            <ChevronDown :size="16" aria-hidden="true" />
+          </span>
           <div class="view-switch" role="group" aria-label="طريقة العرض">
-            <button type="button" :aria-pressed="view === 'week'" @click="view = 'week'"><Columns3 :size="16" /> أسبوع</button>
-            <button type="button" :aria-pressed="view === 'list'" @click="view = 'list'"><List :size="17" /> قائمة</button>
-          </div>
-          <div class="view-switch calendar-switch" role="group" aria-label="التقويم">
-            <button type="button" :aria-pressed="dateCalendar === 'gregory'" @click="dateCalendar = 'gregory'">ميلادي</button>
-            <button type="button" :aria-pressed="dateCalendar === hijriCalendar" @click="dateCalendar = hijriCalendar">هجري</button>
-          </div>
-          <div class="room-tools">
-            <span class="select-field room-filter">
-              <select v-model="roomFilter" aria-label="تصفية حسب الغرفة">
-                <option :value="null">كل الغرف</option>
-                <option v-for="room in roomOptions" :key="room" :value="room">{{ room }}</option>
-                <option value="">بدون غرفة</option>
-              </select>
-              <ChevronDown :size="16" aria-hidden="true" />
-            </span>
-            <button v-if="canEdit" type="button" class="button secondary manage-rooms" @click="openModal('rooms')"><DoorOpen :size="16" /> إدارة الغرف</button>
+            <button type="button" :aria-pressed="view === 'week'" @click="view = 'week'">
+              <Columns3 :size="16" aria-hidden="true" /> أسبوع
+            </button>
+            <button type="button" :aria-pressed="view === 'list'" @click="view = 'list'">
+              <List :size="17" aria-hidden="true" /> قائمة
+            </button>
           </div>
         </div>
       </div>
@@ -450,21 +483,23 @@ function blockStyle(block) {
       </div>
       <template v-else-if="view === 'week'">
         <div v-if="isNarrow" class="day-picker" role="group" aria-label="أيام الأسبوع">
-          <button v-for="day in days" :key="day.key" type="button"
-            :class="{ 'has-sessions': day.entries.length }"
-            :aria-pressed="day.key === activeDate.key"
-            :aria-current="day.key === todayKey ? 'date' : undefined"
+          <button v-for="day in days" :key="day.key" type="button" :class="{ 'has-sessions': day.entries.length }"
+            :aria-pressed="day.key === activeDate.key" :aria-current="day.key === todayKey ? 'date' : undefined"
             :aria-label="`${day.label}${day.entries.length ? `، عدد الحلقات ${day.entries.length}` : ''}`"
             @click="chosenDay = day.key">
             <span>{{ day.name }}</span>
             <strong>{{ day.number }}</strong>
           </button>
         </div>
-        <div v-if="isNarrow && daySessionCounts.get(activeDate.key) && (canEdit || (user && calendarDays[0].entries.length))" class="day-actions">
-          <button v-if="canEdit" type="button" class="button danger" :disabled="busy" :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
+        <div
+          v-if="isNarrow && daySessionCounts.get(activeDate.key) && (canEdit || (user && calendarDays[0].entries.length))"
+          class="day-actions">
+          <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
+            :aria-label="`حذف حلقات ${activeDate.label}`" @click="openDeleteDay(activeDate)">
             <Trash2 :size="15" /> حذف حلقات هذا اليوم
           </button>
-          <button v-if="user && calendarDays[0].entries.length" type="button" class="button secondary share-day-button" @click="openShareDay(activeDate)">
+          <button v-if="user && calendarDays[0].entries.length" type="button" class="button secondary share-day-button"
+            @click="openShareDay(activeDate)">
             <MessageCircle :size="16" /> رسالة واتساب
           </button>
         </div>
@@ -472,12 +507,15 @@ function blockStyle(block) {
           <BookOpen :size="29" aria-hidden="true" />
           <p>{{ roomFilter === null ? 'لا توجد حلقات في هذا اليوم.' : 'لا توجد حلقات مطابقة في هذا اليوم.' }}</p>
         </div>
-        <div v-else class="week-grid" :class="{ 'single-day': isNarrow }" :style="{ '--hour-height': `${hourHeight}px`, '--timeline-height': `${timelineHeight}px` }">
+        <div v-else class="week-grid" :class="{ 'single-day': isNarrow }"
+          :style="{ '--hour-height': `${hourHeight}px`, '--timeline-height': `${timelineHeight}px` }">
           <div class="time-axis" aria-hidden="true">
             <div class="axis-heading">الوقت</div>
-            <div v-for="hour in hours" :key="hour" class="axis-hour"><bdi dir="ltr">{{ formatTime(`${hour}:00`) }}</bdi></div>
+            <div v-for="hour in hours" :key="hour" class="axis-hour"><bdi dir="ltr">{{ formatTime(`${hour}:00`) }}</bdi>
+            </div>
           </div>
-          <section v-for="day in calendarDays" :key="day.key" class="day-column" :class="{ 'is-today': day.key === todayKey, weekend: day.date.getDay() >= 5 }" :aria-label="day.label">
+          <section v-for="day in calendarDays" :key="day.key" class="day-column"
+            :class="{ 'is-today': day.key === todayKey, weekend: day.date.getDay() >= 5 }" :aria-label="day.label">
             <h3 class="day-heading" :aria-current="day.key === todayKey ? 'date' : undefined">
               <span class="day-name">{{ day.name }}</span>
               <span class="day-number">{{ day.number }}</span>
@@ -487,26 +525,50 @@ function blockStyle(block) {
               <MessageCircle :size="16" />
             </button>
             <button v-if="!isNarrow && canEdit && daySessionCounts.get(day.key)" type="button" class="day-delete"
-              :disabled="busy" :aria-label="`حذف حلقات ${day.label}`" title="حذف جميع حلقات هذا اليوم" @click="openDeleteDay(day)">
+              :disabled="busy" :aria-label="`حذف حلقات ${day.label}`" title="حذف جميع حلقات هذا اليوم"
+              @click="openDeleteDay(day)">
               <Trash2 :size="15" />
             </button>
             <div class="day-timeline">
-              <div v-for="block in day.blocks" :key="block.session.id" class="session-block" :data-color="normalizeSessionColor(block.session.color)"
-                :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }" :style="blockStyle(block)">
-                <button type="button" class="session-card" :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`" @click="openSessionModal(block.session)">
+              <div v-for="block in day.blocks" :key="block.session.id" class="session-block"
+                :data-color="normalizeSessionColor(block.session.color)"
+                :class="{ 'needs-link': !roomUrl(block.session.link), compact: block.height < 37, short: block.height < 65 }"
+                :style="blockStyle(block)">
+                <button type="button" class="session-card"
+                  :aria-label="`${block.session.title}، من ${formatTime(block.session.start)} إلى ${formatTime(block.session.end)}`"
+                  @click="openSessionModal(block.session)">
                   <strong class="session-title">{{ block.session.title }}</strong>
                   <span v-if="block.height >= 37" class="card-row session-time">
                     <Clock3 :size="13" />
-                    <span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
+                    <span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(block.session.start) }}</bdi> – <bdi
+                        dir="ltr">{{ formatTime(block.session.end) }}</bdi></span>
                   </span>
-                  <span v-if="block.height >= 52" class="card-row"><GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{ block.session.teacher }}</span></span>
-                  <span v-if="block.height >= 100 && block.session.coordinator" class="card-row"><ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{ block.session.coordinator }}</span></span>
-                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row"><Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
-                  <span v-else-if="block.height >= 83 && block.session.room" class="card-row"><DoorOpen :size="13" /><span>{{ block.session.room }}</span></span>
+                  <span v-if="block.height >= 52" class="card-row">
+                    <GraduationCap :size="14" /><span :title="`المعلّمة: ${block.session.teacher}`">{{
+                      block.session.teacher }}</span>
+                  </span>
+                  <span v-if="block.height >= 100 && block.session.coordinator" class="card-row">
+                    <ShieldCheck :size="13" /><span :title="`المشرفة: ${block.session.coordinator}`">{{
+                      block.session.coordinator }}</span>
+                  </span>
+                  <span v-if="block.height >= 83 && !roomUrl(block.session.link)" class="card-row">
+                    <Link2 :size="13" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}
+                  </span>
+                  <span v-else-if="block.height >= 83 && block.session.room" class="card-row">
+                    <DoorOpen :size="13" /><span>{{ block.session.room }}</span>
+                  </span>
                 </button>
                 <div v-if="canEdit || roomUrl(block.session.link)" class="card-actions">
-                  <button v-if="canEdit" type="button" class="repeat-action" :aria-label="`تكرار ${block.session.title}`" title="تكرار الحلقة" @click="openSessionModal(block.session, 'repeat')"><Repeat2 :size="15" /></button>
-                  <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="15" /></a>
+                  <button v-if="canEdit" type="button" class="repeat-action"
+                    :aria-label="`تكرار ${block.session.title}`" title="تكرار الحلقة"
+                    @click="openSessionModal(block.session, 'repeat')">
+                    <Repeat2 :size="15" />
+                  </button>
+                  <a v-if="roomUrl(block.session.link)" class="card-link" :href="roomUrl(block.session.link)"
+                    target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${block.session.title}`"
+                    title="فتح رابط الغرفة">
+                    <ArrowUpRight :size="15" />
+                  </a>
                 </div>
               </div>
             </div>
@@ -518,31 +580,53 @@ function blockStyle(block) {
         <div v-if="!agendaDays.length" class="empty-state">
           <BookOpen :size="29" aria-hidden="true" />
           <p>لا توجد حلقات في هذا الأسبوع.</p>
-          <button v-if="canEdit" type="button" class="button secondary" @click="openForm()"><Plus :size="17" /> إضافة حلقة</button>
+          <button v-if="canEdit" type="button" class="button secondary" @click="openForm()">
+            <Plus :size="17" /> إضافة حلقة
+          </button>
         </div>
         <section v-for="day in agendaDays" :key="day.key" class="agenda-day">
           <div class="agenda-day-heading">
             <h3>{{ day.label }}</h3>
             <div v-if="canEdit || user" class="agenda-day-actions">
               <button v-if="canEdit" type="button" class="button danger" :disabled="busy"
-                :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)"><Trash2 :size="15" /> حذف حلقات هذا اليوم</button>
+                :aria-label="`حذف حلقات ${day.label}`" @click="openDeleteDay(day)">
+                <Trash2 :size="15" /> حذف حلقات هذا اليوم
+              </button>
               <button v-if="user" type="button" class="button secondary share-day-button" @click="openShareDay(day)">
                 <MessageCircle :size="16" /> رسالة واتساب
               </button>
             </div>
           </div>
-          <div v-for="session in day.entries" :key="session.id" class="agenda-row" :data-color="normalizeSessionColor(session.color)" :class="{ 'needs-link': !roomUrl(session.link) }">
+          <div v-for="session in day.entries" :key="session.id" class="agenda-row"
+            :data-color="normalizeSessionColor(session.color)" :class="{ 'needs-link': !roomUrl(session.link) }">
             <button type="button" class="agenda-card" @click="openSessionModal(session)">
-              <span class="agenda-time"><Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span></span>
+              <span class="agenda-time">
+                <Clock3 :size="16" /><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(session.start)
+                }}</bdi> – <bdi dir="ltr">{{ formatTime(session.end) }}</bdi></span>
+              </span>
               <strong>{{ session.title }}</strong>
-              <span class="agenda-detail"><GraduationCap :size="17" /> {{ session.teacher }}</span>
-              <span v-if="session.coordinator" class="agenda-detail"><ShieldCheck :size="16" /> {{ session.coordinator }}</span>
-              <span v-if="!roomUrl(session.link)" class="agenda-detail"><Link2 :size="16" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}</span>
-              <span v-else-if="session.room" class="agenda-detail"><DoorOpen :size="16" /> {{ session.room }}</span>
+              <span class="agenda-detail">
+                <GraduationCap :size="17" /> {{ session.teacher }}
+              </span>
+              <span v-if="session.coordinator" class="agenda-detail">
+                <ShieldCheck :size="16" /> {{ session.coordinator }}
+              </span>
+              <span v-if="!roomUrl(session.link)" class="agenda-detail">
+                <Link2 :size="16" /> {{ canEdit ? 'رابط الغرفة مطلوب' : 'الرابط غير متاح' }}
+              </span>
+              <span v-else-if="session.room" class="agenda-detail">
+                <DoorOpen :size="16" /> {{ session.room }}
+              </span>
             </button>
             <div v-if="canEdit || roomUrl(session.link)" class="agenda-actions">
-              <button v-if="canEdit" type="button" class="repeat-action" :aria-label="`تكرار ${session.title}`" title="تكرار الحلقة" @click="openSessionModal(session, 'repeat')"><Repeat2 :size="17" /></button>
-              <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank" rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة"><ArrowUpRight :size="17" /></a>
+              <button v-if="canEdit" type="button" class="repeat-action" :aria-label="`تكرار ${session.title}`"
+                title="تكرار الحلقة" @click="openSessionModal(session, 'repeat')">
+                <Repeat2 :size="17" />
+              </button>
+              <a v-if="roomUrl(session.link)" class="agenda-link" :href="roomUrl(session.link)" target="_blank"
+                rel="noopener noreferrer" :aria-label="`فتح رابط ${session.title}`" title="فتح رابط الغرفة">
+                <ArrowUpRight :size="17" />
+              </a>
             </div>
           </div>
         </section>
@@ -554,33 +638,43 @@ function blockStyle(block) {
     </div>
   </main>
 
-  <dialog ref="dialog" class="session-dialog" aria-labelledby="dialog-title" @click.self="closeModal" @cancel="saving && $event.preventDefault()" @close="resetModal">
+  <dialog ref="dialog" class="session-dialog" aria-labelledby="dialog-title" @click.self="closeModal"
+    @cancel="saving && $event.preventDefault()" @close="resetModal">
     <div v-if="modal" class="dialog-content">
       <header class="dialog-header">
         <h2 id="dialog-title">{{ modalTitle }}</h2>
-        <button type="button" class="icon-button" aria-label="إغلاق" :disabled="saving" @click="closeModal"><X :size="21" /></button>
+        <button type="button" class="icon-button" aria-label="إغلاق" :disabled="saving" @click="closeModal">
+          <X :size="21" />
+        </button>
       </header>
-      <p v-if="modal !== 'sign-in' && (writeError || (!ready && loadError))" class="storage-error form-error" role="alert">{{ writeError || loadError }}</p>
+      <p v-if="modal !== 'sign-in' && (writeError || (!ready && loadError))" class="storage-error form-error"
+        role="alert">{{ writeError || loadError }}</p>
 
       <form v-if="modal === 'sign-in'" class="account-form" @submit.prevent="logIn">
-        <label>البريد الإلكتروني<input v-model="email" type="email" dir="ltr" autocomplete="username" required /></label>
-        <label>كلمة المرور<input v-model="password" type="password" dir="ltr" autocomplete="current-password" required /></label>
+        <label>البريد الإلكتروني<input v-model="email" type="email" dir="ltr" autocomplete="username"
+            required /></label>
+        <label>كلمة المرور<input v-model="password" type="password" dir="ltr" autocomplete="current-password"
+            required /></label>
         <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
         <button type="submit" class="button primary" :disabled="authBusy">{{ authBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول' }}</button>
       </form>
 
       <form v-else-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">
-        <label class="full-field">اسم الحلقة<input ref="sessionTitle" v-model="draft.title" required maxlength="100" placeholder="مثال: مراجعة سورة الكهف" /></label>
+        <label class="full-field">اسم الحلقة<input ref="sessionTitle" v-model="draft.title" required maxlength="100"
+            placeholder="مثال: مراجعة سورة الكهف" /></label>
         <div class="full-field date-time-fields">
           <label class="date-field">التاريخ الميلادي<input v-model="draft.date" type="date" required />
-            <time v-if="draft.date && dateCalendar === hijriCalendar" class="date-secondary" :datetime="draft.date">{{ longDate(new Date(`${draft.date}T12:00:00`), hijriCalendar) }}</time>
+            <time v-if="draft.date && dateCalendar === hijriCalendar" class="date-secondary" :datetime="draft.date">{{
+              longDate(new Date(`${draft.date}T12:00:00`), hijriCalendar) }}</time>
           </label>
           <fieldset v-for="field in timeFields" :key="field.key" class="time-field">
             <legend>وقت {{ field.label }}</legend>
             <div class="clock-inputs" dir="ltr">
-              <input v-model="draft[field.key].hour" type="number" :aria-label="`ساعة ${field.label}`" min="1" max="12" required />
+              <input v-model="draft[field.key].hour" type="number" :aria-label="`ساعة ${field.label}`" min="1" max="12"
+                required />
               <span aria-hidden="true">:</span>
-              <input v-model="draft[field.key].minute" type="number" :aria-label="`دقائق ${field.label}`" min="0" max="59" required />
+              <input v-model="draft[field.key].minute" type="number" :aria-label="`دقائق ${field.label}`" min="0"
+                max="59" required />
               <select v-model="draft[field.key].period" :aria-label="`فترة ${field.label}`">
                 <option value="am">ص</option>
                 <option value="pm">م</option>
@@ -608,10 +702,11 @@ function blockStyle(block) {
             <ChevronDown :size="16" aria-hidden="true" />
           </span>
         </label>
-        <label class="full-field">رابط الغرفة<input v-model="draft.link" type="url" dir="ltr" placeholder="https://" required /></label>
+        <label class="full-field">رابط الغرفة<input v-model="draft.link" type="url" dir="ltr" placeholder="https://"
+            required /></label>
         <p v-if="formError" class="form-error full-field" role="alert">{{ formError }}</p>
         <div class="dialog-actions full-field">
-          <button type="submit" class="button primary" :disabled="busy || !ready">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الحلقة' }}</button>
+          <button type="submit" class="button primary" :disabled="busy || !ready">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الحلقة'}}</button>
           <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
         </div>
       </form>
@@ -622,31 +717,70 @@ function blockStyle(block) {
       <template v-else-if="modal === 'import'">
         <p class="confirm-copy">استيراد الغرف والحلقات المحفوظة في هذا المتصفح إلى الجدول المشترك؟</p>
         <div class="dialog-actions">
-          <button type="button" class="button primary" :disabled="busy || !canImport" @click="confirmImport">استيراد</button>
+          <button type="button" class="button primary" :disabled="busy || !canImport"
+            @click="confirmImport">استيراد</button>
           <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
         </div>
       </template>
 
       <template v-else-if="modal === 'details' && selected">
         <dl class="session-details">
-          <div><dt><CalendarDays :size="17" /> التاريخ</dt><dd class="date-pair">
-            <time :datetime="selected.date">{{ longDate(selectedDate, dateCalendar) }}</time>
-            <time class="date-secondary" :datetime="selected.date">{{ longDate(selectedDate, alternateCalendar) }}</time>
-          </dd></div>
-          <div><dt><Clock3 :size="17" /> الوقت</dt><dd><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi dir="ltr">{{ formatTime(selected.end) }}</bdi></span></dd></div>
-          <div><dt><GraduationCap :size="18" /> المعلّمة</dt><dd>{{ selected.teacher }}</dd></div>
-          <div v-if="selected.coordinator"><dt><ShieldCheck :size="17" /> المشرفة</dt><dd>{{ selected.coordinator }}</dd></div>
-          <div v-if="selected.room"><dt><DoorOpen :size="17" /> اسم الغرفة</dt><dd>{{ selected.room }}</dd></div>
           <div>
-            <dt><Link2 :size="17" /> رابط الغرفة</dt>
-            <dd v-if="roomUrl(selected.link)"><a :href="roomUrl(selected.link)" target="_blank" rel="noopener noreferrer">فتح الرابط <ArrowUpRight :size="16" /></a></dd>
+            <dt>
+              <CalendarDays :size="17" /> التاريخ
+            </dt>
+            <dd class="date-pair">
+              <time :datetime="selected.date">{{ longDate(selectedDate, dateCalendar) }}</time>
+              <time class="date-secondary" :datetime="selected.date">{{ longDate(selectedDate, alternateCalendar)
+              }}</time>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <Clock3 :size="17" /> الوقت
+            </dt>
+            <dd><span class="time-range" dir="ltr"><bdi dir="ltr">{{ formatTime(selected.start) }}</bdi> – <bdi
+                  dir="ltr">{{ formatTime(selected.end) }}</bdi></span></dd>
+          </div>
+          <div>
+            <dt>
+              <GraduationCap :size="18" /> المعلّمة
+            </dt>
+            <dd>{{ selected.teacher }}</dd>
+          </div>
+          <div v-if="selected.coordinator">
+            <dt>
+              <ShieldCheck :size="17" /> المشرفة
+            </dt>
+            <dd>{{ selected.coordinator }}</dd>
+          </div>
+          <div v-if="selected.room">
+            <dt>
+              <DoorOpen :size="17" /> اسم الغرفة
+            </dt>
+            <dd>{{ selected.room }}</dd>
+          </div>
+          <div>
+            <dt>
+              <Link2 :size="17" /> رابط الغرفة
+            </dt>
+            <dd v-if="roomUrl(selected.link)"><a :href="roomUrl(selected.link)" target="_blank"
+                rel="noopener noreferrer">فتح الرابط
+                <ArrowUpRight :size="16" />
+              </a></dd>
             <dd v-else class="form-error">{{ canEdit ? 'أضيفي الرابط من تعديل الحلقة.' : 'الرابط غير متاح.' }}</dd>
           </div>
         </dl>
         <div v-if="canEdit" class="dialog-actions">
-          <button type="button" class="button primary" @click="openForm(selected)"><Pencil :size="16" /> تعديل</button>
-          <button type="button" class="button secondary" @click="openModal('repeat')"><Repeat2 :size="16" /> تكرار</button>
-          <button type="button" class="button danger" @click="openModal('delete')"><Trash2 :size="16" /> حذف</button>
+          <button type="button" class="button primary" @click="openForm(selected)">
+            <Pencil :size="16" /> تعديل
+          </button>
+          <button type="button" class="button secondary" @click="openModal('repeat')">
+            <Repeat2 :size="16" /> تكرار
+          </button>
+          <button type="button" class="button danger" @click="openModal('delete')">
+            <Trash2 :size="16" /> حذف
+          </button>
         </div>
       </template>
 
@@ -665,23 +799,29 @@ function blockStyle(block) {
             <h3 id="repeat-week-title">اختيار أيام التكرار</h3>
             <div class="repeat-week-controls">
               <div class="view-switch" role="group" aria-label="أسبوع التكرار">
-                <button type="button" :aria-pressed="repeatWeekOffset === 0" :disabled="busy" @click="chooseRepeatWeek(0)">أسبوع الحلقة</button>
-                <button type="button" :aria-pressed="repeatWeekOffset === 7" :disabled="busy" @click="chooseRepeatWeek(7)">الأسبوع الذي يليه</button>
+                <button type="button" :aria-pressed="repeatWeekOffset === 0" :disabled="busy"
+                  @click="chooseRepeatWeek(0)">أسبوع الحلقة</button>
+                <button type="button" :aria-pressed="repeatWeekOffset === 7" :disabled="busy"
+                  @click="chooseRepeatWeek(7)">الأسبوع الذي يليه</button>
               </div>
-              <button type="button" class="button secondary" :disabled="busy || !availableRepeatDays.length" @click="toggleAllRepeatDays">
+              <button type="button" class="button secondary" :disabled="busy || !availableRepeatDays.length"
+                @click="toggleAllRepeatDays">
                 {{ allRepeatDaysSelected ? 'إلغاء تحديد الكل' : 'تحديد كل الأيام' }}
               </button>
             </div>
-            <p class="date-secondary" aria-live="polite">{{ weekLabel(repeatWeekStart, addDays(repeatWeekStart, 6), dateCalendar) }}</p>
+            <p class="date-secondary" aria-live="polite">{{ weekLabel(repeatWeekStart, addDays(repeatWeekStart, 6),
+              dateCalendar) }}</p>
             <div class="repeat-week-days" role="group" aria-label="أيام التكرار">
-              <label v-for="day in repeatWeekDays" :key="day.copy.date" class="repeat-week-day" :class="{ unavailable: day.exists }">
+              <label v-for="day in repeatWeekDays" :key="day.copy.date" class="repeat-week-day"
+                :class="{ unavailable: day.exists }">
                 <span>{{ day.label }}</span>
                 <time :datetime="day.copy.date">{{ dayOfMonth(day.date, dateCalendar) }}</time>
                 <input v-model="repeatSelection" type="checkbox" :value="day.copy.date" :disabled="busy || day.exists"
                   :aria-label="`${longDate(day.date, dateCalendar)}${day.exists ? '، الحلقة مجدولة' : ''}`" />
               </label>
             </div>
-            <button type="button" class="button primary" :disabled="busy || !ready || !selectedCopies.length" @click="repeatSessions(selectedCopies)">
+            <button type="button" class="button primary" :disabled="busy || !ready || !selectedCopies.length"
+              @click="repeatSessions(selectedCopies)">
               <Repeat2 :size="16" /> تكرار في الأيام المحددة
             </button>
           </section>
@@ -689,7 +829,9 @@ function blockStyle(block) {
         <template v-else>
           <p class="form-error">أضيفي رابط الغرفة قبل تكرار الحلقة.</p>
           <div class="dialog-actions">
-            <button type="button" class="button secondary" @click="openForm(selected)"><Pencil :size="16" /> تعديل الحلقة</button>
+            <button type="button" class="button secondary" @click="openForm(selected)">
+              <Pencil :size="16" /> تعديل الحلقة
+            </button>
           </div>
         </template>
       </template>
@@ -697,9 +839,12 @@ function blockStyle(block) {
       <template v-else-if="modal === 'share-day' && dayToShare">
         <p class="share-date">{{ longDate(dayToShare.date, dateCalendar) }}</p>
         <template v-if="whatsAppMessage">
-          <textarea ref="messageField" class="share-message" aria-label="نص رسالة واتساب" :value="whatsAppMessage" rows="14" readonly></textarea>
+          <textarea ref="messageField" class="share-message" aria-label="نص رسالة واتساب" :value="whatsAppMessage"
+            rows="14" readonly></textarea>
           <div v-if="user" class="dialog-actions">
-            <button type="button" class="button primary" @click="copyWhatsAppMessage"><Copy :size="17" /> نسخ الرسالة</button>
+            <button type="button" class="button primary" @click="copyWhatsAppMessage">
+              <Copy :size="17" /> نسخ الرسالة
+            </button>
           </div>
           <p v-if="user && copyStatus" class="share-copy-status" role="status">{{ copyStatus }}</p>
         </template>
@@ -707,10 +852,12 @@ function blockStyle(block) {
       </template>
 
       <template v-else-if="modal === 'delete-day' && dayToDelete">
-        <p>حذف جميع الحلقات يوم <time :datetime="dayToDelete.key">{{ longDate(dayToDelete.date, dateCalendar) }}</time>؟</p>
+        <p>حذف جميع الحلقات يوم <time :datetime="dayToDelete.key">{{ longDate(dayToDelete.date, dateCalendar) }}</time>؟
+        </p>
         <p class="date-secondary">إجمالي الحلقات في جميع الغرف ({{ deleteDayCount }})</p>
         <div class="dialog-actions">
-          <button type="button" class="button danger" :disabled="busy || !ready || !deleteDayCount" @click="removeDaySessions">
+          <button type="button" class="button danger" :disabled="busy || !ready || !deleteDayCount"
+            @click="removeDaySessions">
             <Trash2 :size="16" /> حذف جميع الحلقات
           </button>
           <button type="button" class="button secondary" :disabled="saving" @click="closeModal">إلغاء</button>
@@ -718,10 +865,13 @@ function blockStyle(block) {
       </template>
 
       <template v-else>
-        <p class="confirm-copy">{{ modal === 'examples' ? 'هل تريدين مسح جميع الحلقات التجريبية من الجدول؟' : `هل تريدين حذف حلقة «${selected?.title}» من الجدول؟` }}</p>
+        <p class="confirm-copy">{{ modal === 'examples' ? 'هل تريدين مسح جميع الحلقات التجريبية من الجدول؟' : `هل تريدين
+          حذف حلقة «${selected?.title}» من الجدول؟` }}</p>
         <div class="dialog-actions">
-          <button type="button" class="button primary" :disabled="busy || !ready" @click="removeSessions">{{ modal === 'examples' ? 'مسح الحلقات التجريبية' : 'حذف الحلقة' }}</button>
-          <button type="button" class="button secondary" :disabled="saving" @click="modal === 'examples' ? closeModal() : openModal('details')">إلغاء</button>
+          <button type="button" class="button primary" :disabled="busy || !ready" @click="removeSessions">{{ modal ===
+            'examples' ? 'مسح الحلقات التجريبية' : 'حذف الحلقة' }}</button>
+          <button type="button" class="button secondary" :disabled="saving"
+            @click="modal === 'examples' ? closeModal() : openModal('details')">إلغاء</button>
         </div>
       </template>
     </div>
