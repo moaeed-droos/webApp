@@ -11,7 +11,7 @@ import {
   sessionEndFromDuration, sessionEndMinutes, sessionEndsNextDay, sessionSeriesId, toClockTime, toStoredTime, weekLabel, weekStart,
 } from './calendar.js'
 import {
-  changeRoom, createRoom, deleteExamples, deleteSession, deleteSessionsOnDate, writeSession, writeSessionCopies,
+  changeRoom, createRoom, deleteExamples, deleteSession, deleteSessionsOnDate, replaceWeek, writeSession, writeSessionCopies,
 } from './cloudSchedule.js'
 import RoomManager from './RoomManager.vue'
 import { useSchedule } from './useSchedule.js'
@@ -41,6 +41,10 @@ const dialog = ref(null)
 const sessionTitle = ref(null)
 const selectedId = ref(null)
 const repeatWeekOffset = ref(7)
+const copyDate = ref('')
+const earliestCopyDate = computed(() => dateKey(addDays(firstDay.value, 7)))
+const copyWeek = computed(() => copyDate.value && copyDate.value >= earliestCopyDate.value
+  ? weekStart(new Date(`${copyDate.value}T12:00:00`)) : null)
 const repeatSelection = ref([])
 const dayToDelete = ref(null)
 const dayToShare = ref(null)
@@ -129,6 +133,7 @@ const summary = computed(() => {
   return count <= 10 ? `${count} حلقات مجدولة ${week}` : `${count} حلقة مجدولة ${week}`
 })
 const modalTitle = computed(() => {
+  if (modal.value === 'copy-week') return 'نسخ حلقات الأسبوع'
   if (modal.value === 'form') return selectedId.value ? 'تعديل الحلقة' : 'إضافة حلقة'
   if (modal.value === 'delete') return 'حذف الحلقة'
   if (modal.value === 'examples') return 'مسح الحلقات التجريبية'
@@ -173,6 +178,7 @@ function goToToday() {
 
 async function openModal(kind) {
   if (!canEdit.value && !viewerModals.includes(kind)) return
+  if (kind === 'copy-week') copyDate.value = earliestCopyDate.value
   if (kind === 'sign-in') authError.value = ''
   if (kind === 'repeat') {
     repeatWeekOffset.value = 7
@@ -308,11 +314,39 @@ function toggleAllRepeatDays() {
 
 async function repeatSessions(requestedCopies) {
   const copies = requestedCopies.filter(copy => roomUrl(copy.link) && !repeatDatesUsed.value.has(copy.date))
-  if (!copies.length) return
+  await saveCopies(copies)
+}
+
+const sourceSessions = computed(() => sessions.value.filter(session =>
+  session.date >= dates.value[0].key && session.date <= dates.value[6].key))
+const destinationSessions = computed(() => copyWeek.value ? sessions.value.filter(session =>
+  session.date >= dateKey(copyWeek.value) && session.date <= dateKey(addDays(copyWeek.value, 6))) : [])
+
+async function copySelectedWeek() {
+  if (!copyWeek.value || !sourceSessions.value.length || !canEdit.value || busy.value || !ready.value) return
+  const target = dateKey(copyWeek.value)
+  const targetDates = new Map(dates.value.map((day, index) => [day.key, dateKey(addDays(copyWeek.value, index))]))
+  const replaced = new Set(destinationSessions.value.map(session => session.id))
+  const saved = await applyChange(state => ({
+    ...state,
+    sessions: [...state.sessions.filter(session => !replaced.has(session.id)), ...sourceSessions.value.map(session => ({
+      ...session, id: crypto.randomUUID(), date: targetDates.get(session.date), demo: false,
+    }))],
+  }), () => replaceWeek(dateKey(firstDay.value), target, [...replaced]))
+  if (!saved) {
+    if (cloudConfigured) await refresh()
+    return
+  }
+  showSessionDate(target)
+  closeModal()
+}
+
+async function saveCopies(copies) {
+  if (!copies.length || busy.value || !ready.value || !canEdit.value) return
 
   const saved = await applyChange(
     state => ({ ...state, sessions: [...state.sessions, ...copies] }),
-    state => writeSessionCopies(copies, state.roomIds.get(copies[0].room) ?? null),
+    state => writeSessionCopies(copies, state.roomIds),
   )
   if (!saved) return
   showSessionDate(copies[0].date)
@@ -473,6 +507,12 @@ function blockStyle(block) {
               <span>الأسبوع التالي</span> <ChevronLeft :size="18" aria-hidden="true" />
             </button>
           </div>
+          <button type="button" class="button primary"
+            :disabled="busy || !ready || !sourceSessions.length || (!canEdit && !!user)"
+            :title="canEdit ? 'نسخ حلقات الأسبوع إلى أسبوع آخر' : user ? 'يتطلب نسخ الحلقات صلاحية التعديل' : 'سجّلي الدخول لنسخ الحلقات'"
+            @click="openModal(canEdit ? 'copy-week' : 'sign-in')">
+            <Copy :size="17" aria-hidden="true" /> نسخ حلقات الأسبوع
+          </button>
         </div>
         <div class="toolbar-controls">
           <span class="select-field room-filter" :class="{ 'is-filtered': roomFilter !== null }">
@@ -698,6 +738,19 @@ function blockStyle(block) {
             required /></label>
         <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
         <button type="submit" class="button primary" :disabled="authBusy">{{ authBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول' }}</button>
+      </form>
+
+      <form v-else-if="modal === 'copy-week'" class="account-form" @submit.prevent="copySelectedWeek">
+        <p>الأسبوع المنسوخ: {{ dateRanges[0] }} (كل الغرف، عدد الحلقات: {{ sourceSessions.length }})</p>
+        <label>اختاري أي تاريخ في أسبوع لاحق للأسبوع المنسوخ<input v-model="copyDate" type="date" :min="earliestCopyDate" :disabled="busy" required /></label>
+        <div v-if="copyWeek" aria-live="polite">
+          <strong>الأسبوع المستهدف: من {{ longDate(copyWeek, dateCalendar) }} إلى {{ longDate(addDays(copyWeek, 6), dateCalendar) }}</strong>
+          <p v-if="destinationSessions.length" class="storage-error">تنبيه: عدد الحلقات الموجودة في هذا الأسبوع هو {{ destinationSessions.length }}. سيُحذف جميعها من كل الغرف وتُستبدل بحلقات الأسبوع المنسوخ.</p>
+          <p v-else>لا توجد حلقات في الأسبوع المستهدف.</p>
+        </div>
+        <button class="button primary" :disabled="busy || !ready || !copyWeek || !sourceSessions.length">
+          {{ destinationSessions.length ? 'تأكيد استبدال حلقات الأسبوع' : 'نسخ الحلقات' }}
+        </button>
       </form>
 
       <form v-else-if="modal === 'form'" class="session-form" @submit.prevent="saveSession" @input="formError = ''">

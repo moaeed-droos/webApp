@@ -73,13 +73,19 @@ export function writeSession(session, roomId, { updating = false } = {}) {
   return result(table.insert(fields))
 }
 
-export function writeSessionCopies(sessions, roomId) {
-  const rows = sessions.map(session => ({ ...sessionFields(session), room_id: roomId }))
+export function writeSessionCopies(sessions, roomIds) {
+  const rows = sessions.map(session => ({ ...sessionFields(session), room_id: roomIds.get(session.room) ?? null }))
   return result(supabase.from('sessions').upsert(rows, { onConflict: 'id', ignoreDuplicates: true }))
 }
 
 export function deleteSession(id) {
   return result(supabase.from('sessions').delete().eq('id', id).select('id').single())
+}
+
+export function replaceWeek(source, target, expectedIds) {
+  return result(supabase.rpc('replace_schedule_week', {
+    p_source: source, p_target: target, p_expected_ids: expectedIds,
+  }))
 }
 
 export function deleteSessionsOnDate(date) {

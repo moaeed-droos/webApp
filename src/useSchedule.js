@@ -32,6 +32,7 @@ function loadMessage(error) {
 }
 
 function writeMessage(error) {
+  if (error.code === '40001') return 'تغيّر الجدول. راجعي حلقات الأسبوع قبل تأكيد النسخ مرة أخرى.'
   if (error.code === 'P0001') return 'يجب أن يكون الجدول المشترك فارغًا لاستيراد البيانات المحلية.'
   if (error.code === '23505') return 'يوجد سجل بهذا الاسم بالفعل.'
   if (error.code === '23503' || error.code === 'PGRST116') return 'تغيّر هذا السجل. حدّث الجدول وحاول مرة أخرى.'
